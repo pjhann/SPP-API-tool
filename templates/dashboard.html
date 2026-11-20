@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block body %}
+<h2>Customer report</h2>
+<form method="get">
+<p><label for="uris">Customer URIs (one per line, or comma separated). Full URI or just its last part, e.g. <code>acme</code>.</label><br>
+<textarea id="uris" name="uris" rows="5" style="width:100%;font:inherit">{{ uris|join('\n') if uris }}</textarea></p>
+<button>Fetch report</button>
+{% if rows %}<a href="{{ url_for('dashboard', uris=uris|join(','), csv=1) }}">Download CSV</a>{% endif %}
+</form>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+{% if missing %}<p class="err">No customer found for: {{ missing|join(', ') }}</p>{% endif %}
+{% if uris and not rows and not missing %}<p>Matching customers have no subscriptions.</p>{% endif %}
+{% if rows %}
+<p>{{ rows|map(attribute='customer_id')|unique|list|length }} customer(s), {{ rows|map(attribute='subscription_id')|unique|list|length }} subscription(s).
+Used / capacity / overage come from SPP usage records.</p>
+<table><tr>{% for c in cols %}<th>{{ c }}</th>{% endfor %}</tr>
+{% for r in rows %}<tr>{% for c in cols %}<td{% if c == 'overage' and r[c] %} class="err"{% endif %}>{{ r[c] if r[c] is not none }}</td>{% endfor %}</tr>{% endfor %}</table>
+{% endif %}
+{% endblock %}

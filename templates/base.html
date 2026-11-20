@@ -12,9 +12,10 @@ th{background:#f3f3f3}.err{color:#b00020}.ok{color:#0a7a2f}pre{margin:0;white-sp
 button,input{font:inherit;padding:5px 10px}
 </style></head><body>
 {% if session.user %}<nav>
+<a href="{{ url_for('dashboard') }}">Dashboard</a>
 <a href="{{ url_for('customers') }}">Customers</a>
-<a href="{{ url_for('bulk_form', kind='subscriptions') }}">Bulk subscriptions</a>
-<a href="{{ url_for('bulk_form', kind='inventory') }}">Bulk inventory</a>
+<a href="{{ url_for('bulk_form', kind='subscriptions') }}">New subscriptions</a>
+<a href="{{ url_for('bulk_form', kind='inventory') }}">Add inventory</a>
 <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Log out</button></form>
 </nav>{% endif %}
 <main>{% block body %}{% endblock %}</main></body></html>

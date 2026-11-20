@@ -1,0 +1,3 @@
+customer_id,subscription_id,product,quantity,term,reference_id
+12345,67890,PUB_SSL_DV_SDC,50,ONE_YEAR,PO-1002
+12345,67890,PUB_SSL_OV_WC,5,ONE_YEAR,PO-1002

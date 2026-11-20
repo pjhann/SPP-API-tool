@@ -1,5 +1,5 @@
 """SPP bulk tool: browse customers, bulk-add subscriptions and inventory from CSV."""
-import csv, hmac, io, logging, os, secrets, time
+import csv, hmac, io, logging, os, re, secrets, time
 from functools import wraps
 from urllib.parse import quote
 
@@ -21,7 +21,18 @@ TOKEN_URL = E.get("SPP_TOKEN_URL", "https://auth.sso.sectigo.com/auth/realms/api
 BASE = E.get("SPP_BASE_URL", "https://partnerapi.enterprise.sectigo.com/api/v1/partner").rstrip("/") + "/" + E.get("SPP_ACCOUNT_ID", "")
 TERMS = {"ONE_YEAR", "TWO_YEARS", "THREE_YEARS", "FOUR_YEARS", "FIVE_YEARS"}
 PLANS = {"ENTERPRISE_NO_CLM", "ENTERPRISE_CLM_STD", "ENTERPRISE_CLM_PREMIER", "ENTERPRISE_CLM_ENTERPRISE"}
-SUB_FIELDS = {"term", "autorenew", "start_date", "plan", "reference_id"}
+SUB_FIELDS = {"term", "autorenew", "start_date", "plan", "reference_id", "eula_recipient_email"}
+INV_FIELDS = {"product", "quantity", "term", "start_date", "reference_id"}
+# Product enum of PartnerInventoryItemModelCreateRequest (SPP "Set inventory on a service subscription").
+PRODUCTS = """PUB_SSL_ALL_FLEX PUB_SSL_OVEV_FLEX PUB_SSL_DV_FLEX PUB_SSL_OV_FLEX PUB_SSL_EV_FLEX
+PUB_SSL_DV_SDC PUB_SSL_DV_MDC PUB_SSL_DV_WC PUB_SSL_OV_SDC PUB_SSL_OV_MDC PUB_SSL_OV_MDC2 PUB_SSL_OV_MDC4 PUB_SSL_OV_WC
+PUB_SSL_EV_SDC PUB_SSL_EV_MDC PUB_SSL_QWAC_SDC PUB_SSL_QWAC_MDC PUB_SSL_QWAC_PSD2_SDC PUB_SSL_QWAC_PSD2_MDC
+PUB_DOMAIN_FLEX PUB_DOMAIN_DV PUB_DOMAIN_OV PUB_DOMAIN_EV PUB_DOMAIN_QWAC PUB_DOMAIN_QWAC_PSD2
+PUB_SMIME_MV_OV PUB_SMIME_MV PUB_SMIME_OV PUB_CS_OV_EV PUB_CS_OV PUB_CS_EV PUB_MC_VMC PUB_MC_CMC PUB_VMC_AD PUB_CMC_AD
+PRIV_SSL PRIV_SSL_SINGLE PRIV_SSL_MULTI PRIV_SSL_WC PRIV_CLIENT PRIV_CS PRIV_DEVICE PRIV_CLIENT_DEVICE_FLEX PRIV_CERT_FLEX
+PRIV_CAS PRIV_TRIAL_CAS PRIV_PQC_CAS CLM CLM_STD CLM_PREMIER CLM_ENTERPRISE PUB_CLM PRIV_CLM SSL_CLM NON_SSL_CLM
+PUB_SSL_CLM PRIV_SSL_CLM PUB_CLIENT_CLM PRIV_CLIENT_CLM PUB_CS_CLM PRIV_CS_CLM PUB_DEVICE_CLM PRIV_DEVICE_CLM
+PUB_MARK_CLM PRIV_MARK_CLM""".split()
 MAX_ROWS = 500  # shortcut: runs inside one request, upgrade to a background job above a few hundred rows
 
 
@@ -80,7 +91,7 @@ def csrf_check():
 @app.context_processor
 def inject():
     session.setdefault("csrf", secrets.token_urlsafe(16))
-    return {"csrf": session["csrf"]}
+    return {"csrf": session["csrf"], "products": PRODUCTS, "terms": sorted(TERMS), "plans": sorted(PLANS)}
 
 
 def login_required(f):
@@ -98,7 +109,7 @@ def login():
         if eq(request.form.get("user", ""), E["APP_USER"]) and eq(request.form.get("password", ""), E["APP_PASSWORD"]):
             session.clear()
             session["user"] = E["APP_USER"]
-            return redirect(url_for("customers"))
+            return redirect(url_for("dashboard"))
         err = "Invalid login"
     return render_template("login.html", err=err)
 
@@ -127,10 +138,10 @@ def scalar_cols(rows):
     return cols
 
 
-def all_customers():
+def all_pages(path):
     out = []
     for page in range(1000):
-        r = spp.call("GET", "/customers", params={"page": page, "size": 100})
+        r = spp.call("GET", path, params={"page": page, "size": 100})
         r.raise_for_status()
         rows = rows_of(r.json())
         if not rows:
@@ -157,7 +168,7 @@ def csv_response(rows, cols, name):
 @app.get("/")
 @login_required
 def home():
-    return redirect(url_for("customers"))
+    return redirect(url_for("dashboard"))
 
 
 @app.get("/customers")
@@ -175,13 +186,82 @@ def customers():
 @app.get("/customers.csv")
 @login_required
 def customers_csv():
-    rows = all_customers()
+    rows = all_pages("/customers")
     return csv_response(rows, scalar_cols(rows), "customers.csv")
+
+
+# ---------- dashboard: report by customer URI ----------
+REPORT_COLS = ["uri", "customer_id", "customer", "subscription_id", "state", "term", "start_date", "end_date",
+               "plan", "product", "product_name", "purchased", "next_term", "used", "capacity", "overage"]
+
+
+def norm(u):
+    return u.strip().lower().split("://", 1)[-1].rstrip("/")
+
+
+def leaves(tree):
+    for c in (tree or {}).get("children") or []:
+        yield from (leaves(c) if c.get("children") else [c])
+
+
+def build_report(uris):
+    """Rows per customer URI (services[].scm_uri) / subscription / product, plus the URIs that matched nothing.
+    A URI matches the full scm_uri (scheme and trailing slash ignored) or just its last path segment."""
+    wanted = {norm(u): u for u in uris}
+    hits = {k: [] for k in wanted}
+    for c in all_pages("/customers"):
+        for s in c.get("services") or []:
+            su = norm(s.get("scm_uri") or "")
+            for k in wanted:
+                if su and k in (su, su.rsplit("/", 1)[-1]):
+                    hits[k].append((c, s))
+    usage = {}
+    if any(hits.values()):
+        # shortcut: reads every usage record per report, add a /usages filter once its key syntax is confirmed
+        for u in all_pages("/usages"):
+            for leaf in leaves(u.get("items")):
+                usage[((u.get("service") or {}).get("id"), leaf.get("product"))] = leaf
+    rows = []
+    for k, found in hits.items():
+        for c, s in found:
+            r = spp.call("GET", f"/customers/{quote(str(c['id']), safe='')}/servicesubscriptions")
+            r.raise_for_status()
+            sid = s.get("service_id")
+            for sub in rows_of(r.json()):
+                if sid and sub.get("service_id") not in (None, sid):
+                    continue
+                for it in sub.get("items_as_list") or [{}]:
+                    us = usage.get((sid, it.get("product")), {})
+                    rows.append({
+                        "uri": s.get("scm_uri"), "customer_id": c.get("id"), "customer": c.get("name"),
+                        "subscription_id": sub.get("id"), "state": sub.get("state"), "term": sub.get("term"),
+                        "start_date": sub.get("start_date"), "end_date": sub.get("end_date"),
+                        "plan": (sub.get("current_plan") or {}).get("plan"),
+                        "product": it.get("product"), "product_name": it.get("friendly_name"),
+                        "purchased": it.get("current_total"), "next_term": it.get("future_total"),
+                        "used": us.get("used"), "capacity": us.get("capacity"), "overage": us.get("overage")})
+    return rows, [wanted[k] for k, v in hits.items() if not v]
+
+
+@app.get("/dashboard")
+@login_required
+def dashboard():
+    uris = list(dict.fromkeys(u for u in re.split(r"[\s,;]+", request.args.get("uris", "")) if u))
+    if len(uris) > 100:
+        return render_template("dashboard.html", rows=[], cols=REPORT_COLS, error="Max 100 URIs per report.")
+    rows, missing = build_report(uris) if uris else ([], [])
+    if request.args.get("csv"):
+        return csv_response(rows, REPORT_COLS, "report.csv")
+    return render_template("dashboard.html", rows=rows, cols=REPORT_COLS, missing=missing, uris=uris)
 
 
 # ---------- bulk ----------
 def job(label, path, body):
     return {"label": label, "method": "POST", "path": path, "json": body}
+
+
+def dt(v):  # API wants date-time; accept a plain date from CSV or <input type=date>
+    return v + "T00:00:00Z" if len(v) == 10 else v
 
 
 def parse_subs(rows):
@@ -200,31 +280,40 @@ def parse_subs(rows):
         else:
             if "autorenew" in sr:
                 sr["autorenew"] = sr["autorenew"].lower() in ("true", "1", "yes")
+            if "start_date" in sr:
+                sr["start_date"] = dt(sr["start_date"])
+            svc = {"service_type": "SCM_ENTERPRISE"}
+            if "eula_recipient_email" in sr:
+                svc["eula_recipient_email"] = sr.pop("eula_recipient_email")
             jobs.append(job(f"line {n}: customer {cid}", f"/customers/{quote(cid, safe='')}/servicesubscriptions",
-                            {"service_request": sr}))
+                            {"service_request": svc, **sr}))
     return jobs, errs
 
 
 def parse_inv(rows):
-    # Columns other than customer_id/subscription_id/term/start_date/reference_id become item fields as-is,
-    # so the CSV headers must match the item field names in the SPP "Set inventory" API.
+    # One row per product; rows with the same customer, subscription, term, start date and reference become one order.
     groups, errs = {}, []
     for n, r in enumerate(rows, 2):
         cid, sid = r.pop("customer_id", ""), r.pop("subscription_id", "")
-        meta = tuple(r.pop(k, "") for k in ("term", "start_date", "reference_id"))
-        item = {k: int(v) if v.isdigit() else v for k, v in r.items() if v}
+        extra = {k for k, v in r.items() if v} - INV_FIELDS
+        meta = tuple(r.get(k, "") for k in ("term", "start_date", "reference_id"))
+        prod, qty = r.get("product", "").upper(), r.get("quantity", "")
         if not (cid and sid):
             errs.append((n, "customer_id and subscription_id are required"))
+        elif extra:
+            errs.append((n, f"unknown column(s): {', '.join(sorted(extra))}"))
         elif meta[0] and meta[0] not in TERMS:
             errs.append((n, f"bad term {meta[0]}"))
-        elif not item:
-            errs.append((n, "no item columns"))
+        elif prod not in PRODUCTS:
+            errs.append((n, f"bad product {prod or '(empty)'}"))
+        elif not qty.isdigit() or int(qty) < 1:
+            errs.append((n, f"quantity must be a whole number above 0, got {qty or '(empty)'}"))
         else:
-            groups.setdefault((cid, sid, meta), []).append(item)
+            groups.setdefault((cid, sid, meta), []).append({"product": prod, "current_total": int(qty)})
     jobs = []
     for (cid, sid, (term, start, ref)), items in groups.items():
         body = {"items_as_list": items}
-        body.update({k: v for k, v in (("term", term), ("start_date", start), ("reference_id", ref)) if v})
+        body.update({k: v for k, v in (("term", term), ("start_date", dt(start)), ("reference_id", ref)) if v})
         jobs.append(job(f"customer {cid} / subscription {sid} ({len(items)} items)",
                         f"/customers/{quote(cid, safe='')}/servicesubscriptions/{quote(sid, safe='')}/inventory", body))
     return jobs, errs
@@ -255,13 +344,22 @@ def bulk_form(kind):
 @app.post("/bulk/<kind>/preview")
 @login_required
 def bulk_preview(kind):
-    if kind not in KINDS or "file" not in request.files:
-        abort(404 if kind not in KINDS else 400)
-    try:
-        text = request.files["file"].read().decode("utf-8-sig")
-    except UnicodeDecodeError:
-        abort(400)
-    rows = [{k.strip().lower(): (v or "").strip() for k, v in r.items() if k} for r in csv.DictReader(io.StringIO(text))]
+    if kind not in KINDS:
+        abort(404)
+    f, form = request.files.get("file"), request.form
+    if f and f.filename:
+        try:
+            text = f.read().decode("utf-8-sig")
+        except UnicodeDecodeError:
+            abort(400)
+        rows = [{k.strip().lower(): (v or "").strip() for k, v in r.items() if k} for r in csv.DictReader(io.StringIO(text))]
+    elif kind == "subscriptions":  # single order typed into the form
+        rows = [{k: form.get(k, "").strip() for k in ("customer_id", *SUB_FIELDS)}]
+    else:
+        base = {k: form.get(k, "").strip() for k in ("customer_id", "subscription_id", "term", "start_date", "reference_id")}
+        rows = [{**base, "product": p, "quantity": form["qty_" + p].strip()} for p in PRODUCTS if form.get("qty_" + p, "").strip()]
+        if not rows:
+            return render_template("bulk.html", kind=kind, error="Enter a quantity for at least one product.")
     if len(rows) > MAX_ROWS:
         return render_template("bulk.html", kind=kind, error=f"Max {MAX_ROWS} rows per upload, got {len(rows)}.")
     jobs, errs = KINDS[kind](rows)
