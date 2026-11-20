@@ -1,0 +1,34 @@
+{% extends "base.html" %}{% block body %}
+<h2>Bulk {{ kind }}</h2>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+
+{% if results %}
+  <p>{{ results|selectattr('ok')|list|length }} succeeded, {{ results|rejectattr('ok')|list|length }} failed.
+  <a href="{{ url_for('bulk_results', token=token) }}">Download results CSV</a></p>
+  <table><tr><th>Row</th><th>Status</th><th>Response</th></tr>
+  {% for r in results %}<tr><td>{{ r.row }}</td><td class="{{ 'ok' if r.ok else 'err' }}">{{ r.status }}</td><td><pre>{{ r.detail }}</pre></td></tr>{% endfor %}</table>
+
+{% elif token is defined %}
+  <p><b>Preview only, nothing has been sent yet.</b></p>
+  {% if errs %}<p class="err">{{ errs|length }} row(s) rejected and will be skipped:</p>
+  <ul>{% for n, m in errs %}<li class="err">line {{ n }}: {{ m }}</li>{% endfor %}</ul>{% endif %}
+  {% if jobs %}
+  <table><tr><th>Request</th><th>Path</th><th>Body</th></tr>
+  {% for j in jobs %}<tr><td>{{ j.label }}</td><td>{{ j.method }} {{ j.path }}</td><td><pre>{{ j.json|tojson }}</pre></td></tr>{% endfor %}</table>
+  <form method="post" action="{{ url_for('bulk_run') }}" onsubmit="return confirm('Send {{ jobs|length }} request(s) to SPP now?')">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token" value="{{ token }}">
+    <p><button>Send {{ jobs|length }} request(s)</button></p></form>
+  {% else %}<p>Nothing valid to send.</p>{% endif %}
+
+{% else %}
+  {% if kind == 'subscriptions' %}
+  <p>CSV columns: <code>customer_id</code> (required), <code>term</code>, <code>autorenew</code>, <code>start_date</code>, <code>plan</code>, <code>reference_id</code>.</p>
+  {% else %}
+  <p>CSV columns: <code>customer_id</code>, <code>subscription_id</code> (required), optional <code>term</code>, <code>start_date</code>, <code>reference_id</code>.
+  Every other column is sent as an inventory item field, so its header must match the SPP "Set inventory" item field name. Rows with the same customer, subscription, term, start date and reference are sent as one order.</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('bulk_preview', kind=kind) }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="file" name="file" accept=".csv" required> <button>Preview</button></form>
+{% endif %}
+{% endblock %}

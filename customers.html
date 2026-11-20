@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block body %}
+<h2>Customers</h2>
+<form method="get">
+Filter <input name="filter" value="{{ request.args.get('filter','') }}" placeholder="key=value">
+Size <input name="size" type="number" min="1" value="{{ p.size }}" style="width:5em">
+<button>Search</button> <a href="{{ url_for('customers_csv') }}">Download all as CSV</a>
+</form>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<table><tr>{% for c in cols %}<th>{{ c }}</th>{% endfor %}</tr>
+{% for r in rows %}<tr>{% for c in cols %}<td>{{ r.get(c, '') }}</td>{% endfor %}</tr>{% endfor %}</table>
+<p>{% if p.page > 0 %}<a href="{{ url_for('customers', page=p.page-1, size=p.size, filter=request.args.get('filter')) }}">&larr; Prev</a>{% endif %}
+Page {{ p.page }}
+{% if rows %}<a href="{{ url_for('customers', page=p.page+1, size=p.size, filter=request.args.get('filter')) }}">Next &rarr;</a>{% endif %}</p>
+{% endblock %}

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SPP Bulk Tool</title>
+<style>
+body{font:15px system-ui,sans-serif;margin:0;color:#1a1a1a}
+nav{background:#015258;padding:10px 20px;display:flex;gap:16px;align-items:center}
+nav a{color:#fff;text-decoration:none}nav form{margin-left:auto}
+main{padding:20px;max-width:1100px;margin:auto}
+table{border-collapse:collapse;width:100%;display:block;overflow-x:auto}
+td,th{border:1px solid #ddd;padding:6px 8px;text-align:left;font-size:13px;vertical-align:top}
+th{background:#f3f3f3}.err{color:#b00020}.ok{color:#0a7a2f}pre{margin:0;white-space:pre-wrap}
+button,input{font:inherit;padding:5px 10px}
+</style></head><body>
+{% if session.user %}<nav>
+<a href="{{ url_for('customers') }}">Customers</a>
+<a href="{{ url_for('bulk_form', kind='subscriptions') }}">Bulk subscriptions</a>
+<a href="{{ url_for('bulk_form', kind='inventory') }}">Bulk inventory</a>
+<form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Log out</button></form>
+</nav>{% endif %}
+<main>{% block body %}{% endblock %}</main></body></html>

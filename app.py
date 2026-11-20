@@ -1,0 +1,294 @@
+"""SPP bulk tool: browse customers, bulk-add subscriptions and inventory from CSV."""
+import csv, hmac, io, logging, os, secrets, time
+from functools import wraps
+from urllib.parse import quote
+
+import requests
+from flask import Flask, Response, abort, redirect, render_template, request, session, url_for
+
+logging.basicConfig(level=logging.INFO)
+E = os.environ
+app = Flask(__name__)
+app.secret_key = E["SECRET_KEY"]
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=E.get("COOKIE_SECURE", "1") == "1",  # set COOKIE_SECURE=0 only for local http
+    MAX_CONTENT_LENGTH=2 * 1024 * 1024,
+)
+
+# The auth server can differ per customer (see the 401 WWW-Authenticate header); override via env.
+TOKEN_URL = E.get("SPP_TOKEN_URL", "https://auth.sso.sectigo.com/auth/realms/apiclients/protocol/openid-connect/token")
+BASE = E.get("SPP_BASE_URL", "https://partnerapi.enterprise.sectigo.com/api/v1/partner").rstrip("/") + "/" + E.get("SPP_ACCOUNT_ID", "")
+TERMS = {"ONE_YEAR", "TWO_YEARS", "THREE_YEARS", "FOUR_YEARS", "FIVE_YEARS"}
+PLANS = {"ENTERPRISE_NO_CLM", "ENTERPRISE_CLM_STD", "ENTERPRISE_CLM_PREMIER", "ENTERPRISE_CLM_ENTERPRISE"}
+SUB_FIELDS = {"term", "autorenew", "start_date", "plan", "reference_id"}
+MAX_ROWS = 500  # shortcut: runs inside one request, upgrade to a background job above a few hundred rows
+
+
+class SPP:
+    def __init__(self):
+        self._tok, self._exp = None, 0
+
+    def token(self):
+        if not self._tok or time.time() > self._exp - 60:
+            r = requests.post(TOKEN_URL, timeout=30, data={
+                "grant_type": "client_credentials",
+                "client_id": E["SPP_CLIENT_ID"], "client_secret": E["SPP_CLIENT_SECRET"]})
+            r.raise_for_status()
+            j = r.json()
+            self._tok, self._exp = j["access_token"], time.time() + j.get("expires_in", 300)
+        return self._tok
+
+    def call(self, method, path, **kw):
+        refreshed = False
+        for attempt in range(4):
+            r = requests.request(method, BASE + path, timeout=60,
+                                 headers={"Authorization": "Bearer " + self.token()}, **kw)
+            if r.status_code == 401 and not refreshed:
+                self._tok, refreshed = None, True
+                continue
+            # Never retry a POST on 5xx: the create may have succeeded and a retry would duplicate it.
+            if r.status_code == 429 or (r.status_code >= 500 and method == "GET"):
+                time.sleep(2 ** attempt)
+                continue
+            break
+        return r
+
+
+spp = SPP()
+STORE, RESULTS = {}, {}  # shortcut: in-memory, so run gunicorn with 1 worker; use Redis/DB for more
+
+
+def prune():
+    cutoff = time.time() - 3600
+    for d in (STORE, RESULTS):
+        for k in [k for k, v in d.items() if v["t"] < cutoff]:
+            d.pop(k, None)
+
+
+# ---------- auth + csrf ----------
+def eq(a, b):
+    return hmac.compare_digest(a.encode(), b.encode())
+
+
+@app.before_request
+def csrf_check():
+    if request.method == "POST" and not eq(request.form.get("csrf", ""), session.get("csrf", "\0")):
+        abort(400)
+
+
+@app.context_processor
+def inject():
+    session.setdefault("csrf", secrets.token_urlsafe(16))
+    return {"csrf": session["csrf"]}
+
+
+def login_required(f):
+    @wraps(f)
+    def w(*a, **k):
+        return f(*a, **k) if session.get("user") else redirect(url_for("login"))
+    return w
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    err = None
+    if request.method == "POST":
+        # shortcut: no lockout, put nginx limit_req on /login or keep the app behind a VPN
+        if eq(request.form.get("user", ""), E["APP_USER"]) and eq(request.form.get("password", ""), E["APP_PASSWORD"]):
+            session.clear()
+            session["user"] = E["APP_USER"]
+            return redirect(url_for("customers"))
+        err = "Invalid login"
+    return render_template("login.html", err=err)
+
+
+@app.post("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
+@app.errorhandler(requests.RequestException)
+def api_down(e):
+    return f"SPP API error: {e}", 502
+
+
+# ---------- customers ----------
+def rows_of(j):
+    # shortcut: assumes a plain list or a Spring-style {"content": [...]} page; confirm against a real response
+    return j if isinstance(j, list) else j.get("content", [])
+
+
+def scalar_cols(rows):
+    cols = []
+    for r in rows:
+        cols += [k for k, v in r.items() if not isinstance(v, (dict, list)) and k not in cols]
+    return cols
+
+
+def all_customers():
+    out = []
+    for page in range(1000):
+        r = spp.call("GET", "/customers", params={"page": page, "size": 100})
+        r.raise_for_status()
+        rows = rows_of(r.json())
+        if not rows:
+            break
+        out += rows
+    return out
+
+
+def safe(v):  # stop spreadsheet formula injection from API/CSV data
+    v = "" if v is None else str(v)
+    return "'" + v if v[:1] in "=+-@" else v
+
+
+def csv_response(rows, cols, name):
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(cols)
+    for r in rows:
+        w.writerow([safe(r.get(c)) for c in cols])
+    return Response(buf.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": f"attachment; filename={name}"})
+
+
+@app.get("/")
+@login_required
+def home():
+    return redirect(url_for("customers"))
+
+
+@app.get("/customers")
+@login_required
+def customers():
+    p = {"page": request.args.get("page", 0, int), "size": request.args.get("size", 20, int)}
+    if request.args.get("filter"):
+        p["filter"] = request.args["filter"]
+    r = spp.call("GET", "/customers", params=p)
+    rows = rows_of(r.json()) if r.ok else []
+    return render_template("customers.html", p=p, rows=rows, cols=scalar_cols(rows),
+                           error=None if r.ok else f"{r.status_code} {r.text[:300]}")
+
+
+@app.get("/customers.csv")
+@login_required
+def customers_csv():
+    rows = all_customers()
+    return csv_response(rows, scalar_cols(rows), "customers.csv")
+
+
+# ---------- bulk ----------
+def job(label, path, body):
+    return {"label": label, "method": "POST", "path": path, "json": body}
+
+
+def parse_subs(rows):
+    jobs, errs = [], []
+    for n, r in enumerate(rows, 2):  # line 1 is the header
+        cid = r.pop("customer_id", "")
+        sr = {k: v for k, v in r.items() if v}
+        if not cid:
+            errs.append((n, "customer_id missing"))
+        elif set(sr) - SUB_FIELDS:
+            errs.append((n, f"unknown column(s): {', '.join(sorted(set(sr) - SUB_FIELDS))}"))
+        elif sr.get("term", "ONE_YEAR") not in TERMS:
+            errs.append((n, f"bad term {sr['term']}"))
+        elif sr.get("plan", next(iter(PLANS))) not in PLANS:
+            errs.append((n, f"bad plan {sr['plan']}"))
+        else:
+            if "autorenew" in sr:
+                sr["autorenew"] = sr["autorenew"].lower() in ("true", "1", "yes")
+            jobs.append(job(f"line {n}: customer {cid}", f"/customers/{quote(cid, safe='')}/servicesubscriptions",
+                            {"service_request": sr}))
+    return jobs, errs
+
+
+def parse_inv(rows):
+    # Columns other than customer_id/subscription_id/term/start_date/reference_id become item fields as-is,
+    # so the CSV headers must match the item field names in the SPP "Set inventory" API.
+    groups, errs = {}, []
+    for n, r in enumerate(rows, 2):
+        cid, sid = r.pop("customer_id", ""), r.pop("subscription_id", "")
+        meta = tuple(r.pop(k, "") for k in ("term", "start_date", "reference_id"))
+        item = {k: int(v) if v.isdigit() else v for k, v in r.items() if v}
+        if not (cid and sid):
+            errs.append((n, "customer_id and subscription_id are required"))
+        elif meta[0] and meta[0] not in TERMS:
+            errs.append((n, f"bad term {meta[0]}"))
+        elif not item:
+            errs.append((n, "no item columns"))
+        else:
+            groups.setdefault((cid, sid, meta), []).append(item)
+    jobs = []
+    for (cid, sid, (term, start, ref)), items in groups.items():
+        body = {"items_as_list": items}
+        body.update({k: v for k, v in (("term", term), ("start_date", start), ("reference_id", ref)) if v})
+        jobs.append(job(f"customer {cid} / subscription {sid} ({len(items)} items)",
+                        f"/customers/{quote(cid, safe='')}/servicesubscriptions/{quote(sid, safe='')}/inventory", body))
+    return jobs, errs
+
+
+KINDS = {"subscriptions": parse_subs, "inventory": parse_inv}
+
+
+def run(jobs):
+    out = []
+    for j in jobs:
+        try:
+            r = spp.call(j["method"], j["path"], json=j["json"])
+            out.append({"row": j["label"], "status": r.status_code, "ok": r.status_code < 300, "detail": r.text[:300]})
+        except requests.RequestException as e:  # a POST that timed out may still have applied: check before re-running
+            out.append({"row": j["label"], "status": "error", "ok": False, "detail": str(e)})
+    return out
+
+
+@app.get("/bulk/<kind>")
+@login_required
+def bulk_form(kind):
+    if kind not in KINDS:
+        abort(404)
+    return render_template("bulk.html", kind=kind)
+
+
+@app.post("/bulk/<kind>/preview")
+@login_required
+def bulk_preview(kind):
+    if kind not in KINDS or "file" not in request.files:
+        abort(404 if kind not in KINDS else 400)
+    try:
+        text = request.files["file"].read().decode("utf-8-sig")
+    except UnicodeDecodeError:
+        abort(400)
+    rows = [{k.strip().lower(): (v or "").strip() for k, v in r.items() if k} for r in csv.DictReader(io.StringIO(text))]
+    if len(rows) > MAX_ROWS:
+        return render_template("bulk.html", kind=kind, error=f"Max {MAX_ROWS} rows per upload, got {len(rows)}.")
+    jobs, errs = KINDS[kind](rows)
+    prune()
+    token = secrets.token_urlsafe(16)
+    STORE[token] = {"user": session["user"], "kind": kind, "jobs": jobs, "t": time.time()}
+    return render_template("bulk.html", kind=kind, jobs=jobs, errs=errs, token=token)
+
+
+@app.post("/bulk/run")
+@login_required
+def bulk_run():
+    token = request.form.get("token", "")
+    s = STORE.pop(token, None)  # pop: a double click or refresh cannot run the batch twice
+    if not s or s["user"] != session["user"]:
+        abort(400)
+    res = run(s["jobs"])
+    RESULTS[token] = {"user": s["user"], "rows": res, "t": time.time()}
+    app.logger.info("bulk %s by %s: %d ok, %d failed", s["kind"], s["user"],
+                    sum(r["ok"] for r in res), sum(not r["ok"] for r in res))
+    return render_template("bulk.html", kind=s["kind"], results=res, token=token)
+
+
+@app.get("/bulk/results/<token>.csv")
+@login_required
+def bulk_results(token):
+    s = RESULTS.get(token)
+    if not s or s["user"] != session["user"]:
+        abort(404)
+    return csv_response(s["rows"], ["row", "status", "ok", "detail"], "results.csv")

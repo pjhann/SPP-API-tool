@@ -1,0 +1,2 @@
+customer_id,term,autorenew,plan,reference_id
+12345,ONE_YEAR,true,ENTERPRISE_NO_CLM,PO-1001
