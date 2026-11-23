@@ -95,6 +95,7 @@ PRODUCT_GROUPS = [
 ]
 PRODUCT_INFO = {code: (cat, label) for cat, g in PRODUCT_GROUPS for code, label in g.items()}
 PRODUCTS = list(PRODUCT_INFO)
+MAX_FORM_SUBS = 10  # subscriptions per form submit
 MAX_ROWS = 500  # shortcut: runs inside one request, upgrade to a background job above a few hundred rows
 
 
@@ -159,7 +160,7 @@ def csrf_check():
 @app.context_processor
 def inject():
     session.setdefault("csrf", secrets.token_urlsafe(16))
-    return {"csrf": session["csrf"], "account": conf("account_id"), "products": PRODUCTS, "groups": PRODUCT_GROUPS, "info": PRODUCT_INFO, "terms": sorted(TERMS), "plans": sorted(PLANS)}
+    return {"csrf": session["csrf"], "account": conf("account_id"), "max_subs": MAX_FORM_SUBS, "products": PRODUCTS, "groups": PRODUCT_GROUPS, "info": PRODUCT_INFO, "terms": sorted(TERMS), "plans": sorted(PLANS)}
 
 
 def login_required(f):
@@ -475,8 +476,12 @@ def bulk_preview(kind):
         except UnicodeDecodeError:
             abort(400)
         rows = [{k.strip().lower(): (v or "").strip() for k, v in r.items() if k} for r in csv.DictReader(io.StringIO(text))]
-    elif kind == "subscriptions":  # single order typed into the form
-        rows = [{k: form.get(k, "").strip() for k in ("customer_id", *SUB_FIELDS)}]
+    elif kind == "subscriptions":  # up to MAX_FORM_SUBS orders typed into the form, one value per field each
+        cols = {k: form.getlist(k) for k in ("customer_id", *SUB_FIELDS)}
+        n = len(cols["customer_id"])
+        if not 1 <= n <= MAX_FORM_SUBS:
+            return render_template("bulk.html", kind=kind, error=f"Add 1 to {MAX_FORM_SUBS} subscriptions at a time.")
+        rows = [{k: (v[i] if i < len(v) else "").strip() for k, v in cols.items()} for i in range(n)]
     else:
         base = {k: form.get(k, "").strip() for k in ("customer_id", "subscription_id", "term", "start_date", "reference_id")}
         rows = [{**base, "product": p, "quantity": form["qty_" + p].strip()} for p in PRODUCTS if form.get("qty_" + p, "").strip()]
@@ -485,6 +490,10 @@ def bulk_preview(kind):
     if len(rows) > MAX_ROWS:
         return render_template("bulk.html", kind=kind, error=f"Max {MAX_ROWS} rows per upload, got {len(rows)}.")
     jobs, errs = KINDS[kind](rows)
+    if kind == "subscriptions" and not (f and f.filename):  # parsers count CSV lines (header = 1); the form counts entries
+        errs = [(f"Subscription {n - 1}", m) for n, m in errs]
+        for j in jobs:
+            j["label"] = re.sub(r"^line (\d+)", lambda m: f"Subscription {int(m[1]) - 1}", j["label"])
     if kind == "inventory":
         add_prices(jobs)
     prune()
