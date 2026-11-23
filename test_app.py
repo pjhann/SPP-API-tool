@@ -80,10 +80,49 @@ def test_flow_runs_once(monkeypatch):
     assert c.post("/bulk/run", data={"csrf": "t", "token": token}).status_code == 400  # no double run
     assert calls == [("POST", "/customers/7/servicesubscriptions")]
     assert c.post("/bulk/run", data={"token": token}).status_code == 400  # csrf enforced
-    r = c.post("/bulk/inventory/preview", data={"csrf": "t", "customer_id": "7", "subscription_id": "9",
-                                                "qty_PUB_SSL_OV_WC": "3", "qty_PRIV_SSL": ""})
-    assert "PUB_SSL_OV_WC" in r.get_data(as_text=True) and "Send 1 request" in r.get_data(as_text=True)
     assert c.get("/dashboard").status_code == 200
+
+
+OLD_PRODUCTS = set("""PUB_SSL_ALL_FLEX PUB_SSL_OVEV_FLEX PUB_SSL_DV_FLEX PUB_SSL_OV_FLEX PUB_SSL_EV_FLEX
+PUB_SSL_DV_SDC PUB_SSL_DV_MDC PUB_SSL_DV_WC PUB_SSL_OV_SDC PUB_SSL_OV_MDC PUB_SSL_OV_MDC2 PUB_SSL_OV_MDC4 PUB_SSL_OV_WC
+PUB_SSL_EV_SDC PUB_SSL_EV_MDC PUB_SSL_QWAC_SDC PUB_SSL_QWAC_MDC PUB_SSL_QWAC_PSD2_SDC PUB_SSL_QWAC_PSD2_MDC
+PUB_DOMAIN_FLEX PUB_DOMAIN_DV PUB_DOMAIN_OV PUB_DOMAIN_EV PUB_DOMAIN_QWAC PUB_DOMAIN_QWAC_PSD2
+PUB_SMIME_MV_OV PUB_SMIME_MV PUB_SMIME_OV PUB_CS_OV_EV PUB_CS_OV PUB_CS_EV PUB_MC_VMC PUB_MC_CMC PUB_VMC_AD PUB_CMC_AD
+PRIV_SSL PRIV_SSL_SINGLE PRIV_SSL_MULTI PRIV_SSL_WC PRIV_CLIENT PRIV_CS PRIV_DEVICE PRIV_CLIENT_DEVICE_FLEX PRIV_CERT_FLEX
+PRIV_CAS PRIV_TRIAL_CAS PRIV_PQC_CAS CLM CLM_STD CLM_PREMIER CLM_ENTERPRISE PUB_CLM PRIV_CLM SSL_CLM NON_SSL_CLM
+PUB_SSL_CLM PRIV_SSL_CLM PUB_CLIENT_CLM PRIV_CLIENT_CLM PUB_CS_CLM PRIV_CS_CLM PUB_DEVICE_CLM PRIV_DEVICE_CLM
+PUB_MARK_CLM PRIV_MARK_CLM""".split())
+
+
+def test_product_groups_cover_spp_enum():
+    codes = [c for _, g in a.PRODUCT_GROUPS for c in g]
+    assert len(codes) == len(set(codes)) == len(OLD_PRODUCTS) == 65 and set(codes) == OLD_PRODUCTS
+    assert [cat for cat, _ in a.PRODUCT_GROUPS][0] == "SSL/TLS" and a.PRODUCT_INFO["PUB_DOMAIN_DV"][0] == "SSL/TLS"
+    assert a.PRODUCT_INFO["CLM_STD"][0] == "Automation (CLM)"
+
+
+def test_inventory_preview_shows_price(monkeypatch):
+    calls = []
+
+    class R:
+        ok, status_code, text = True, 200, ""
+        def json(self): return {"current_period": {"amount": "120.50", "currency": "EUR"}, "future_period": {"amount": "300.00", "currency": "EUR"}}
+
+    class Down(R):
+        ok, status_code, text = False, 500, "boom"
+    resp = [R()]
+    monkeypatch.setattr(a.spp, "call", lambda m, p, **kw: calls.append((m, p)) or resp[0])
+    c = a.app.test_client()
+    with c.session_transaction() as s:
+        s["user"], s["csrf"] = "u", "t"
+    form = {"csrf": "t", "customer_id": "7", "subscription_id": "9", "qty_PUB_SSL_OV_WC": "3", "qty_PRIV_SSL": ""}
+    page = c.post("/bulk/inventory/preview", data=form).get_data(as_text=True)
+    assert calls == [("POST", "/customers/7/servicesubscriptions/9/preview")]  # price only, no order placed
+    assert "OV wildcard" in page and "120.50 EUR" in page and "300.00 EUR" in page and "Confirm and submit" in page
+    resp[0] = Down()
+    page = c.post("/bulk/inventory/preview", data=form).get_data(as_text=True)
+    assert "Price not available" in page and "Confirm and submit" in page  # failed price still previews
+    assert "Enter a quantity" in c.post("/bulk/inventory/preview", data={**form, "qty_PUB_SSL_OV_WC": ""}).get_data(as_text=True)
 
 
 def test_settings(monkeypatch, tmp_path):
