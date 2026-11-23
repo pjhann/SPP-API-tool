@@ -84,3 +84,21 @@ def test_flow_runs_once(monkeypatch):
                                                 "qty_PUB_SSL_OV_WC": "3", "qty_PRIV_SSL": ""})
     assert "PUB_SSL_OV_WC" in r.get_data(as_text=True) and "Send 1 request" in r.get_data(as_text=True)
     assert c.get("/dashboard").status_code == 200
+
+
+def test_settings(monkeypatch, tmp_path):
+    monkeypatch.setattr(a, "SETTINGS_FILE", str(tmp_path / "d" / "settings.json"))
+    monkeypatch.setattr(a, "SETTINGS", {})
+    calls = []
+
+    class R:
+        ok, status_code, text = True, 200, "[]"
+    monkeypatch.setattr(a.spp, "call", lambda m, p, account=None, **kw: calls.append(account) or R())
+    c = a.app.test_client()
+    with c.session_transaction() as s:
+        s["user"], s["csrf"] = "u", "t"
+    assert "letters, digits" in c.post("/settings", data={"csrf": "t", "account_id": "../x", "action": "save"}).get_data(as_text=True)
+    assert "Connection OK" in c.post("/settings", data={"csrf": "t", "account_id": "acc-2", "action": "test"}).get_data(as_text=True)
+    assert calls == ["acc-2"] and a.account_id() == "123"  # test does not save
+    c.post("/settings", data={"csrf": "t", "account_id": "acc-2", "action": "save"})
+    assert a.account_id() == "acc-2" and a.load_settings() == {"account_id": "acc-2"}

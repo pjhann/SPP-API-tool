@@ -1,18 +1,42 @@
 {% extends "base.html" %}{% block body %}
-<h2>Customer report</h2>
+<div class="card">
+<h1>Customer report</h1>
+{% if not account %}<div class="note err">No SPP account selected. Set one in <a href="{{ url_for('settings') }}">Settings</a>.</div>{% endif %}
 <form method="get">
-<p><label for="uris">Customer URIs (one per line, or comma separated). Full URI or just its last part, e.g. <code>acme</code>.</label><br>
-<textarea id="uris" name="uris" rows="5" style="width:100%;font:inherit">{{ uris|join('\n') if uris }}</textarea></p>
-<button>Fetch report</button>
-{% if rows %}<a href="{{ url_for('dashboard', uris=uris|join(','), csv=1) }}">Download CSV</a>{% endif %}
+<label style="display:flex;margin:0 0 12px">Customer URIs, one per line or comma separated. Full URI or just its last part, e.g. acme.
+<textarea name="uris" rows="3">{{ uris|join('\n') if uris }}</textarea></label>
+<button class="dark">Fetch report</button>
+{% if rows %} <a class="btn" href="{{ url_for('dashboard', uris=uris|join(','), csv=1) }}">Download CSV</a>{% endif %}
 </form>
-{% if error %}<p class="err">{{ error }}</p>{% endif %}
-{% if missing %}<p class="err">No customer found for: {{ missing|join(', ') }}</p>{% endif %}
-{% if uris and not rows and not missing %}<p>Matching customers have no subscriptions.</p>{% endif %}
+{% if error %}<div class="note err" style="margin-top:14px">{{ error }}</div>{% endif %}
+{% if missing %}<div class="note err" style="margin-top:14px">No customer found for: {{ missing|join(', ') }}</div>{% endif %}
+{% if uris and not rows and not missing %}<p class="muted">Matching customers have no subscriptions.</p>{% endif %}
+</div>
 {% if rows %}
-<p>{{ rows|map(attribute='customer_id')|unique|list|length }} customer(s), {{ rows|map(attribute='subscription_id')|unique|list|length }} subscription(s).
-Used / capacity / overage come from SPP usage records.</p>
-<table><tr>{% for c in cols %}<th>{{ c }}</th>{% endfor %}</tr>
-{% for r in rows %}<tr>{% for c in cols %}<td{% if c == 'overage' and r[c] %} class="err"{% endif %}>{{ r[c] if r[c] is not none }}</td>{% endfor %}</tr>{% endfor %}</table>
+<div class="row">
+  <div class="stat g"><span>Customers</span><b>{{ rows|map(attribute='customer_id')|unique|list|length }}</b></div>
+  <div class="stat l"><span>Subscriptions</span><b>{{ rows|map(attribute='subscription_id')|unique|list|length }}</b></div>
+  <div class="stat p"><span>Products in overage</span><b>{{ rows|selectattr('overage')|list|length }}</b></div>
+</div>
+{% for sub_id, items in rows|groupby('subscription_id') %}{% set s = items[0] %}
+<div class="card">
+  <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
+    <div><h2 style="margin-bottom:4px">{{ s.customer }}</h2>
+    <div class="muted" style="word-break:break-all">{{ s.uri }}</div></div>
+    {% if s.state %}<span class="pill {{ 'ok' if s.state == 'ACTIVE' else 'warn' if s.state == 'SUSPENDED' else 'err' }}">{{ s.state }}</span>{% endif %}
+  </div>
+  <p class="muted" style="margin:12px 0 4px">Customer {{ s.customer_id }} · Subscription {{ sub_id }} · {{ s.plan or '' }} · {{ s.term or '' }}
+  {% if s.start_date %}· {{ s.start_date[:10] }} → {{ (s.end_date or '')[:10] }}{% endif %}</p>
+  <div class="tbl"><table><tr><th>Product</th><th>Purchased</th><th>Next term</th><th>Used / capacity</th><th>Overage</th></tr>
+  {% for r in items %}<tr>
+    <td><b style="font-weight:500">{{ r.product_name or r.product or '(no inventory)' }}</b><br><span class="muted" style="font-size:12px">{{ r.product if r.product_name }}</span></td>
+    <td>{{ r.purchased if r.purchased is not none }}</td><td>{{ r.next_term if r.next_term is not none }}</td>
+    <td style="min-width:180px">{% if r.capacity %}{% set pct = [100, (100 * (r.used or 0) / r.capacity)|round|int]|min %}
+      <div class="bar" role="img" aria-label="{{ r.used or 0 }} of {{ r.capacity }} used"><i style="width:{{ pct }}%" class="{{ 'over' if r.overage }}"></i></div>
+      <span style="font-size:12px">{{ r.used or 0 }} / {{ r.capacity }}</span>{% elif r.used is not none %}{{ r.used }}{% endif %}</td>
+    <td>{% if r.overage %}<span class="pill err">{{ r.overage }}</span>{% else %}<span class="muted">0</span>{% endif %}</td>
+  </tr>{% endfor %}</table></div>
+</div>
+{% endfor %}
 {% endif %}
 {% endblock %}

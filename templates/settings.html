@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block body %}
+<div class="card">
+<h1>Settings</h1>
+<p class="muted">Choose which SPP partner account this tool works on. Test first, then save.</p>
+{% if msg %}<div class="note {{ '' if ok else 'err' }}" role="status">{{ msg }}</div>{% endif %}
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>SPP partner account ID<input name="account_id" value="{{ acc }}" required pattern="[A-Za-z0-9_\-]{1,64}" style="min-width:280px"></label>
+  <p><button name="action" value="test">Test connection</button> <button class="dark" name="action" value="save">Save</button></p>
+</form>
+</div>
+<div class="row">
+  <div class="card"><h3>Active account</h3><p>{% if saved %}<span class="pill ok">{{ saved }}</span>{% else %}<span class="pill err">Not set</span>{% endif %}</p></div>
+  <div class="card"><h3>API client</h3><p>{% if client_set %}<span class="pill ok">Client ID configured</span>{% else %}<span class="pill err">SPP_CLIENT_ID missing</span>{% endif %}</p>
+  <p class="muted">Client ID and secret come from <code>.env</code> and are never shown here.</p></div>
+  <div class="card"><h3>Endpoints</h3><p class="muted" style="word-break:break-all">API: {{ base }}<br>Token: {{ token_url }}</p></div>
+</div>
+{% endblock %}

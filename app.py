@@ -1,5 +1,5 @@
 """SPP bulk tool: browse customers, bulk-add subscriptions and inventory from CSV."""
-import csv, hmac, io, logging, os, re, secrets, time
+import csv, hmac, io, json, logging, os, re, secrets, time
 from functools import wraps
 from urllib.parse import quote
 
@@ -18,7 +18,34 @@ app.config.update(
 
 # The auth server can differ per customer (see the 401 WWW-Authenticate header); override via env.
 TOKEN_URL = E.get("SPP_TOKEN_URL", "https://auth.sso.sectigo.com/auth/realms/apiclients/protocol/openid-connect/token")
-BASE = E.get("SPP_BASE_URL", "https://partnerapi.enterprise.sectigo.com/api/v1/partner").rstrip("/") + "/" + E.get("SPP_ACCOUNT_ID", "")
+BASE_URL = E.get("SPP_BASE_URL", "https://partnerapi.enterprise.sectigo.com/api/v1/partner").rstrip("/")
+SETTINGS_FILE = E.get("SETTINGS_FILE", "data/settings.json")
+ACCOUNT_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")  # it goes into the URL path
+
+
+def load_settings():
+    try:
+        with open(SETTINGS_FILE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+SETTINGS = load_settings()
+
+
+def account_id():  # saved in Settings wins over the SPP_ACCOUNT_ID env var
+    return SETTINGS.get("account_id") or E.get("SPP_ACCOUNT_ID", "")
+
+
+def save_settings(new):
+    os.makedirs(os.path.dirname(SETTINGS_FILE) or ".", exist_ok=True)
+    tmp = SETTINGS_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(new, f)
+    os.replace(tmp, SETTINGS_FILE)  # atomic: a crash mid-write cannot leave a half file
+    SETTINGS.clear()
+    SETTINGS.update(new)
 TERMS = {"ONE_YEAR", "TWO_YEARS", "THREE_YEARS", "FOUR_YEARS", "FIVE_YEARS"}
 PLANS = {"ENTERPRISE_NO_CLM", "ENTERPRISE_CLM_STD", "ENTERPRISE_CLM_PREMIER", "ENTERPRISE_CLM_ENTERPRISE"}
 SUB_FIELDS = {"term", "autorenew", "start_date", "plan", "reference_id", "eula_recipient_email"}
@@ -50,10 +77,11 @@ class SPP:
             self._tok, self._exp = j["access_token"], time.time() + j.get("expires_in", 300)
         return self._tok
 
-    def call(self, method, path, **kw):
+    def call(self, method, path, account=None, **kw):
         refreshed = False
+        base = f"{BASE_URL}/{account or account_id()}"
         for attempt in range(4):
-            r = requests.request(method, BASE + path, timeout=60,
+            r = requests.request(method, base + path, timeout=60,
                                  headers={"Authorization": "Bearer " + self.token()}, **kw)
             if r.status_code == 401 and not refreshed:
                 self._tok, refreshed = None, True
@@ -91,7 +119,7 @@ def csrf_check():
 @app.context_processor
 def inject():
     session.setdefault("csrf", secrets.token_urlsafe(16))
-    return {"csrf": session["csrf"], "products": PRODUCTS, "terms": sorted(TERMS), "plans": sorted(PLANS)}
+    return {"csrf": session["csrf"], "account": account_id(), "products": PRODUCTS, "terms": sorted(TERMS), "plans": sorted(PLANS)}
 
 
 def login_required(f):
@@ -188,6 +216,29 @@ def customers():
 def customers_csv():
     rows = all_pages("/customers")
     return csv_response(rows, scalar_cols(rows), "customers.csv")
+
+
+# ---------- settings ----------
+@app.route("/settings", methods=["GET", "POST"])
+@login_required
+def settings():
+    acc, msg, ok = request.form.get("account_id", account_id()).strip(), None, None
+    if request.method == "POST":
+        if not ACCOUNT_RE.fullmatch(acc):
+            msg, ok = "Account ID may only contain letters, digits, - and _ (max 64).", False
+        elif request.form.get("action") == "save":
+            save_settings({**SETTINGS, "account_id": acc})
+            app.logger.info("SPP account set to %s by %s", acc, session["user"])
+            msg, ok = "Saved. All pages now use this SPP account.", True
+        else:
+            try:
+                r = spp.call("GET", "/customers", account=acc, params={"page": 0, "size": 1})
+                ok = r.ok
+                msg = "Connection OK: the API accepted this account." if ok else f"SPP answered {r.status_code}: {r.text[:300]}"
+            except requests.RequestException as e:  # token or network failure
+                msg, ok = f"Could not connect: {e}", False
+    return render_template("settings.html", acc=acc, msg=msg, ok=ok, saved=account_id(), base=BASE_URL,
+                           token_url=TOKEN_URL, client_set=bool(E.get("SPP_CLIENT_ID")))
 
 
 # ---------- dashboard: report by customer URI ----------
