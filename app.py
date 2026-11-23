@@ -58,16 +58,43 @@ TERMS = {"ONE_YEAR", "TWO_YEARS", "THREE_YEARS", "FOUR_YEARS", "FIVE_YEARS"}
 PLANS = {"ENTERPRISE_NO_CLM", "ENTERPRISE_CLM_STD", "ENTERPRISE_CLM_PREMIER", "ENTERPRISE_CLM_ENTERPRISE"}
 SUB_FIELDS = {"term", "autorenew", "start_date", "plan", "reference_id", "eula_recipient_email"}
 INV_FIELDS = {"product", "quantity", "term", "start_date", "reference_id"}
-# Product enum of PartnerInventoryItemModelCreateRequest (SPP "Set inventory on a service subscription").
-PRODUCTS = """PUB_SSL_ALL_FLEX PUB_SSL_OVEV_FLEX PUB_SSL_DV_FLEX PUB_SSL_OV_FLEX PUB_SSL_EV_FLEX
-PUB_SSL_DV_SDC PUB_SSL_DV_MDC PUB_SSL_DV_WC PUB_SSL_OV_SDC PUB_SSL_OV_MDC PUB_SSL_OV_MDC2 PUB_SSL_OV_MDC4 PUB_SSL_OV_WC
-PUB_SSL_EV_SDC PUB_SSL_EV_MDC PUB_SSL_QWAC_SDC PUB_SSL_QWAC_MDC PUB_SSL_QWAC_PSD2_SDC PUB_SSL_QWAC_PSD2_MDC
-PUB_DOMAIN_FLEX PUB_DOMAIN_DV PUB_DOMAIN_OV PUB_DOMAIN_EV PUB_DOMAIN_QWAC PUB_DOMAIN_QWAC_PSD2
-PUB_SMIME_MV_OV PUB_SMIME_MV PUB_SMIME_OV PUB_CS_OV_EV PUB_CS_OV PUB_CS_EV PUB_MC_VMC PUB_MC_CMC PUB_VMC_AD PUB_CMC_AD
-PRIV_SSL PRIV_SSL_SINGLE PRIV_SSL_MULTI PRIV_SSL_WC PRIV_CLIENT PRIV_CS PRIV_DEVICE PRIV_CLIENT_DEVICE_FLEX PRIV_CERT_FLEX
-PRIV_CAS PRIV_TRIAL_CAS PRIV_PQC_CAS CLM CLM_STD CLM_PREMIER CLM_ENTERPRISE PUB_CLM PRIV_CLM SSL_CLM NON_SSL_CLM
-PUB_SSL_CLM PRIV_SSL_CLM PUB_CLIENT_CLM PRIV_CLIENT_CLM PUB_CS_CLM PRIV_CS_CLM PUB_DEVICE_CLM PRIV_DEVICE_CLM
-PUB_MARK_CLM PRIV_MARK_CLM""".split()
+# Product enum of PartnerInventoryItemModelCreateRequest (SPP "Set inventory on a service subscription"),
+# grouped for the order form. Labels are ours; where an abbreviation is unclear the code is kept in the label.
+PRODUCT_GROUPS = [
+    ("SSL/TLS", {
+        "PUB_SSL_ALL_FLEX": "SSL Flex, all types", "PUB_SSL_OVEV_FLEX": "OV/EV Flex", "PUB_SSL_DV_FLEX": "DV Flex",
+        "PUB_SSL_OV_FLEX": "OV Flex", "PUB_SSL_EV_FLEX": "EV Flex",
+        "PUB_SSL_DV_SDC": "DV single domain", "PUB_SSL_DV_MDC": "DV multi-domain", "PUB_SSL_DV_WC": "DV wildcard",
+        "PUB_SSL_OV_SDC": "OV single domain", "PUB_SSL_OV_MDC": "OV multi-domain",
+        "PUB_SSL_OV_MDC2": "OV multi-domain (MDC2)", "PUB_SSL_OV_MDC4": "OV multi-domain (MDC4)", "PUB_SSL_OV_WC": "OV wildcard",
+        "PUB_SSL_EV_SDC": "EV single domain", "PUB_SSL_EV_MDC": "EV multi-domain",
+        "PUB_SSL_QWAC_SDC": "QWAC single domain", "PUB_SSL_QWAC_MDC": "QWAC multi-domain",
+        "PUB_SSL_QWAC_PSD2_SDC": "QWAC PSD2 single domain", "PUB_SSL_QWAC_PSD2_MDC": "QWAC PSD2 multi-domain",
+        "PUB_DOMAIN_FLEX": "Domain Flex", "PUB_DOMAIN_DV": "Domain DV", "PUB_DOMAIN_OV": "Domain OV",
+        "PUB_DOMAIN_EV": "Domain EV", "PUB_DOMAIN_QWAC": "Domain QWAC", "PUB_DOMAIN_QWAC_PSD2": "Domain QWAC PSD2"}),
+    ("S/MIME (email)", {
+        "PUB_SMIME_MV_OV": "S/MIME mailbox or organization validated", "PUB_SMIME_MV": "S/MIME mailbox validated",
+        "PUB_SMIME_OV": "S/MIME organization validated"}),
+    ("Code signing", {"PUB_CS_OV_EV": "Code signing OV or EV", "PUB_CS_OV": "Code signing OV", "PUB_CS_EV": "Code signing EV"}),
+    ("Mark certificates (VMC/CMC)", {
+        "PUB_MC_VMC": "Verified Mark Certificate (VMC)", "PUB_MC_CMC": "Common Mark Certificate (CMC)",
+        "PUB_VMC_AD": "VMC (VMC_AD)", "PUB_CMC_AD": "CMC (CMC_AD)"}),
+    ("Private CA", {
+        "PRIV_SSL": "Private SSL", "PRIV_SSL_SINGLE": "Private SSL single domain", "PRIV_SSL_MULTI": "Private SSL multi-domain",
+        "PRIV_SSL_WC": "Private SSL wildcard", "PRIV_CLIENT": "Private client", "PRIV_CS": "Private code signing",
+        "PRIV_DEVICE": "Private device", "PRIV_CLIENT_DEVICE_FLEX": "Private client/device Flex",
+        "PRIV_CERT_FLEX": "Private certificate Flex", "PRIV_CAS": "Private CA", "PRIV_TRIAL_CAS": "Private CA (trial)",
+        "PRIV_PQC_CAS": "Private CA (post-quantum)"}),
+    ("Automation (CLM)", {
+        "CLM": "CLM", "CLM_STD": "CLM Standard", "CLM_PREMIER": "CLM Premier", "CLM_ENTERPRISE": "CLM Enterprise",
+        "PUB_CLM": "CLM public", "PRIV_CLM": "CLM private", "SSL_CLM": "CLM SSL", "NON_SSL_CLM": "CLM non-SSL",
+        "PUB_SSL_CLM": "CLM public SSL", "PRIV_SSL_CLM": "CLM private SSL", "PUB_CLIENT_CLM": "CLM public client",
+        "PRIV_CLIENT_CLM": "CLM private client", "PUB_CS_CLM": "CLM public code signing",
+        "PRIV_CS_CLM": "CLM private code signing", "PUB_DEVICE_CLM": "CLM public device",
+        "PRIV_DEVICE_CLM": "CLM private device", "PUB_MARK_CLM": "CLM public mark", "PRIV_MARK_CLM": "CLM private mark"}),
+]
+PRODUCT_INFO = {code: (cat, label) for cat, g in PRODUCT_GROUPS for code, label in g.items()}
+PRODUCTS = list(PRODUCT_INFO)
 MAX_ROWS = 500  # shortcut: runs inside one request, upgrade to a background job above a few hundred rows
 
 
@@ -132,7 +159,7 @@ def csrf_check():
 @app.context_processor
 def inject():
     session.setdefault("csrf", secrets.token_urlsafe(16))
-    return {"csrf": session["csrf"], "account": conf("account_id"), "products": PRODUCTS, "terms": sorted(TERMS), "plans": sorted(PLANS)}
+    return {"csrf": session["csrf"], "account": conf("account_id"), "products": PRODUCTS, "groups": PRODUCT_GROUPS, "info": PRODUCT_INFO, "terms": sorted(TERMS), "plans": sorted(PLANS)}
 
 
 def login_required(f):
@@ -409,6 +436,25 @@ def run(jobs):
     return out
 
 
+def add_prices(jobs):
+    """Ask SPP what each inventory order would cost (its preview call places no order)."""
+    if len(jobs) > 20:  # shortcut: one API call per order, so big CSV uploads skip prices; batch them if needed
+        for j in jobs:
+            j["price_error"] = "Prices are shown for up to 20 orders at a time."
+        return
+    for j in jobs:
+        try:
+            r = spp.call("POST", j["path"].removesuffix("/inventory") + "/preview", json=j["json"])
+            if not r.ok:
+                j["price_error"] = f"SPP answered {r.status_code}: {r.text[:200]}"
+                continue
+            d = r.json()
+            j["price"] = {k: " ".join(str(p[f]) for f in ("amount", "currency") if p.get(f))
+                          for k, p in (("now", d.get("current_period") or {}), ("next", d.get("future_period") or {}))}
+        except (requests.RequestException, ValueError) as e:  # never block the preview on the price
+            j["price_error"] = f"Could not get the price: {e}"
+
+
 @app.get("/bulk/<kind>")
 @login_required
 def bulk_form(kind):
@@ -439,6 +485,8 @@ def bulk_preview(kind):
     if len(rows) > MAX_ROWS:
         return render_template("bulk.html", kind=kind, error=f"Max {MAX_ROWS} rows per upload, got {len(rows)}.")
     jobs, errs = KINDS[kind](rows)
+    if kind == "inventory":
+        add_prices(jobs)
     prune()
     token = secrets.token_urlsafe(16)
     STORE[token] = {"user": session["user"], "kind": kind, "jobs": jobs, "t": time.time()}
