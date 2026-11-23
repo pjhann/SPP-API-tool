@@ -89,16 +89,23 @@ def test_flow_runs_once(monkeypatch):
 def test_settings(monkeypatch, tmp_path):
     monkeypatch.setattr(a, "SETTINGS_FILE", str(tmp_path / "d" / "settings.json"))
     monkeypatch.setattr(a, "SETTINGS", {})
-    calls = []
+    used = []
 
     class R:
         ok, status_code, text = True, 200, "[]"
-    monkeypatch.setattr(a.spp, "call", lambda m, p, account=None, **kw: calls.append(account) or R())
+    monkeypatch.setattr(a.SPP, "call", lambda self, m, p, **kw: used.append((self.c("account_id"), self.c("client_secret"))) or R())
     c = a.app.test_client()
     with c.session_transaction() as s:
         s["user"], s["csrf"] = "u", "t"
-    assert "letters, digits" in c.post("/settings", data={"csrf": "t", "account_id": "../x", "action": "save"}).get_data(as_text=True)
-    assert "Connection OK" in c.post("/settings", data={"csrf": "t", "account_id": "acc-2", "action": "test"}).get_data(as_text=True)
-    assert calls == ["acc-2"] and a.account_id() == "123"  # test does not save
-    c.post("/settings", data={"csrf": "t", "account_id": "acc-2", "action": "save"})
-    assert a.account_id() == "acc-2" and a.load_settings() == {"account_id": "acc-2"}
+    form = {"csrf": "t", "account_id": "acc-2", "client_id": "cid2", "client_secret": "", "action": "test",
+            "token_url": "https://auth.example/token", "base_url": "https://api.example/partner"}
+    page = c.get("/settings").get_data(as_text=True)
+    assert 'value="123"' in page and 'value="i"' in page and '"s"' not in page  # env values shown, secret not
+    assert "letters, digits" in c.post("/settings", data={**form, "account_id": "../x"}).get_data(as_text=True)
+    assert "https://" in c.post("/settings", data={**form, "base_url": "http://api.example"}).get_data(as_text=True)
+    assert "Connection OK" in c.post("/settings", data=form).get_data(as_text=True)
+    assert used == [("acc-2", "s")] and a.conf("account_id") == "123"  # blank secret keeps current; test does not save
+    c.post("/settings", data={**form, "client_secret": "new-secret", "action": "save"})
+    assert a.conf("account_id") == "acc-2" and a.conf("client_secret") == "new-secret" and a.conf("base_url") == "https://api.example/partner"
+    assert a.load_settings()["client_id"] == "cid2" and os.stat(a.SETTINGS_FILE).st_mode & 0o077 == 0
+    assert "new-secret" not in c.get("/settings").get_data(as_text=True)

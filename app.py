@@ -16,9 +16,15 @@ app.config.update(
     MAX_CONTENT_LENGTH=2 * 1024 * 1024,
 )
 
-# The auth server can differ per customer (see the 401 WWW-Authenticate header); override via env.
-TOKEN_URL = E.get("SPP_TOKEN_URL", "https://auth.sso.sectigo.com/auth/realms/apiclients/protocol/openid-connect/token")
-BASE_URL = E.get("SPP_BASE_URL", "https://partnerapi.enterprise.sectigo.com/api/v1/partner").rstrip("/")
+# Connection settings: a value saved on the Settings page wins over the env var, which wins over the default.
+# The auth server can differ per customer (see the 401 WWW-Authenticate header).
+CONF = {
+    "account_id": ("SPP_ACCOUNT_ID", ""),
+    "client_id": ("SPP_CLIENT_ID", ""),
+    "client_secret": ("SPP_CLIENT_SECRET", ""),
+    "token_url": ("SPP_TOKEN_URL", "https://auth.sso.sectigo.com/auth/realms/apiclients/protocol/openid-connect/token"),
+    "base_url": ("SPP_BASE_URL", "https://partnerapi.enterprise.sectigo.com/api/v1/partner"),
+}
 SETTINGS_FILE = E.get("SETTINGS_FILE", "data/settings.json")
 ACCOUNT_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")  # it goes into the URL path
 
@@ -34,14 +40,16 @@ def load_settings():
 SETTINGS = load_settings()
 
 
-def account_id():  # saved in Settings wins over the SPP_ACCOUNT_ID env var
-    return SETTINGS.get("account_id") or E.get("SPP_ACCOUNT_ID", "")
+def conf(k):
+    env, default = CONF[k]
+    return SETTINGS.get(k) or E.get(env, default)
 
 
 def save_settings(new):
     os.makedirs(os.path.dirname(SETTINGS_FILE) or ".", exist_ok=True)
     tmp = SETTINGS_FILE + ".tmp"
-    with open(tmp, "w") as f:
+    # 0600: the file can hold the API client secret
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
         json.dump(new, f)
     os.replace(tmp, SETTINGS_FILE)  # atomic: a crash mid-write cannot leave a half file
     SETTINGS.clear()
@@ -64,22 +72,27 @@ MAX_ROWS = 500  # shortcut: runs inside one request, upgrade to a background job
 
 
 class SPP:
-    def __init__(self):
-        self._tok, self._exp = None, 0
+    def __init__(self, over=None):  # over: unsaved settings, used by "Test connection"
+        self.over, self._tok, self._exp = over or {}, None, 0
+
+    def c(self, k):
+        return self.over.get(k) or conf(k)
 
     def token(self):
         if not self._tok or time.time() > self._exp - 60:
-            r = requests.post(TOKEN_URL, timeout=30, data={
+            if not (self.c("client_id") and self.c("client_secret")):
+                raise requests.RequestException("API client ID and secret are not set, see Settings")
+            r = requests.post(self.c("token_url"), timeout=30, data={
                 "grant_type": "client_credentials",
-                "client_id": E["SPP_CLIENT_ID"], "client_secret": E["SPP_CLIENT_SECRET"]})
+                "client_id": self.c("client_id"), "client_secret": self.c("client_secret")})
             r.raise_for_status()
             j = r.json()
             self._tok, self._exp = j["access_token"], time.time() + j.get("expires_in", 300)
         return self._tok
 
-    def call(self, method, path, account=None, **kw):
+    def call(self, method, path, **kw):
         refreshed = False
-        base = f"{BASE_URL}/{account or account_id()}"
+        base = self.c("base_url").rstrip("/") + "/" + self.c("account_id")
         for attempt in range(4):
             r = requests.request(method, base + path, timeout=60,
                                  headers={"Authorization": "Bearer " + self.token()}, **kw)
@@ -119,7 +132,7 @@ def csrf_check():
 @app.context_processor
 def inject():
     session.setdefault("csrf", secrets.token_urlsafe(16))
-    return {"csrf": session["csrf"], "account": account_id(), "products": PRODUCTS, "terms": sorted(TERMS), "plans": sorted(PLANS)}
+    return {"csrf": session["csrf"], "account": conf("account_id"), "products": PRODUCTS, "terms": sorted(TERMS), "plans": sorted(PLANS)}
 
 
 def login_required(f):
@@ -222,23 +235,35 @@ def customers_csv():
 @app.route("/settings", methods=["GET", "POST"])
 @login_required
 def settings():
-    acc, msg, ok = request.form.get("account_id", account_id()).strip(), None, None
+    msg, ok, f = None, None, request.form
+    fields = [k for k in CONF if k != "client_secret"]
+    vals = {k: f.get(k, "").strip() if request.method == "POST" else conf(k) for k in fields}
+    # The secret is never sent back to the browser; a blank field keeps the current one.
+    secret = f.get("client_secret", "").strip() or conf("client_secret")
     if request.method == "POST":
-        if not ACCOUNT_RE.fullmatch(acc):
-            msg, ok = "Account ID may only contain letters, digits, - and _ (max 64).", False
-        elif request.form.get("action") == "save":
-            save_settings({**SETTINGS, "account_id": acc})
-            app.logger.info("SPP account set to %s by %s", acc, session["user"])
-            msg, ok = "Saved. All pages now use this SPP account.", True
+        bad_url = [k for k in ("token_url", "base_url") if not vals[k].startswith("https://")]
+        if not ACCOUNT_RE.fullmatch(vals["account_id"]):
+            msg = "Account ID may only contain letters, digits, - and _ (max 64)."
+        elif not (vals["client_id"] and secret):
+            msg = "API client ID and secret are required."
+        elif bad_url:
+            msg = f"{' and '.join(bad_url)} must start with https://"
+        elif f.get("action") == "save":
+            save_settings({**SETTINGS, **vals, "client_secret": secret})
+            spp._tok = None  # next call fetches a token with the new client
+            app.logger.info("SPP settings changed by %s (account %s, client %s)", session["user"], vals["account_id"], vals["client_id"])
+            msg, ok = "Saved. All pages now use these settings.", True
         else:
             try:
-                r = spp.call("GET", "/customers", account=acc, params={"page": 0, "size": 1})
+                r = SPP({**vals, "client_secret": secret}).call("GET", "/customers", params={"page": 0, "size": 1})
                 ok = r.ok
-                msg = "Connection OK: the API accepted this account." if ok else f"SPP answered {r.status_code}: {r.text[:300]}"
+                msg = "Connection OK: token issued and the API accepted this account." if ok \
+                    else f"SPP answered {r.status_code}: {r.text[:300]}"
             except requests.RequestException as e:  # token or network failure
-                msg, ok = f"Could not connect: {e}", False
-    return render_template("settings.html", acc=acc, msg=msg, ok=ok, saved=account_id(), base=BASE_URL,
-                           token_url=TOKEN_URL, client_set=bool(E.get("SPP_CLIENT_ID")))
+                msg = f"Could not connect: {e}"
+        ok = bool(ok)
+    return render_template("settings.html", v=vals, msg=msg, ok=ok, secret_set=bool(conf("client_secret")),
+                           saved=conf("account_id"), client=conf("client_id"))
 
 
 # ---------- dashboard: report by customer URI ----------
