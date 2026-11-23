@@ -1,0 +1,88 @@
+{% extends "base.html" %}{% block body %}
+<style>
+.filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:0 4px}
+.seg{display:inline-flex;background:var(--soft);border-radius:999px;padding:3px;margin:0 12px 12px 0}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label{margin:0;padding:7px 14px;border-radius:999px;color:var(--ink);font-size:13px;cursor:pointer;display:block}
+.seg input:checked+label{background:var(--ink);color:#fff}
+.seg input:focus-visible+label{outline:2px solid var(--lav)}
+.cust summary{cursor:pointer;list-style:none;display:grid;grid-template-columns:1fr auto auto auto;gap:16px;align-items:center;padding:12px 14px;background:var(--soft);border-radius:12px;margin-bottom:6px}
+.cust summary::-webkit-details-marker{display:none}
+.cust summary b{font-weight:500}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (max-width:820px){.cust summary{grid-template-columns:1fr auto}.cust summary .hide-sm{display:none}}
+</style>
+
+{% if not rep %}
+<div class="card">
+  <h1>Issuance report</h1>
+  <p class="muted">Upload the issuance export from Sectigo (.xlsx). The report prices every certificate with the
+  SPP price lists chosen under <a href="{{ url_for('settings') }}">Settings → Issuance report pricing</a> ({{ 'ONE_YEAR' }} prices).</p>
+  {% if error %}<div class="note err">{{ error }}</div>{% endif %}
+  <form method="post" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="file" name="file" accept=".xlsx" required aria-label="Issuance export (.xlsx)"> <button class="dark">Build report</button>
+  </form>
+  <p class="muted" style="font-size:12px;margin-top:14px">The sheet named "Raw data" is used, or the first sheet. Columns are found by their header
+  (Id, Customer Id, SPP Customer Name, Partner Account Name, Status, Subject Alt Names, Issued, License Key Prefix, Type Name, …), so their order doesn't matter.</p>
+</div>
+
+{% else %}
+<div class="card">
+  <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
+    <div><h1 style="margin-bottom:4px">Issuance report</h1><p class="muted" style="margin:0">{{ rep.name }} · {{ rep.rows|length }} rows</p></div>
+    <span><a class="btn" href="{{ url_for('issuance_upload') }}">New upload</a>
+    <a class="btn dark" href="{{ url_for('issuance_download', token=token, **a) }}">Download Excel</a></span>
+  </div>
+  {% for w in rep.warn %}<div class="note err" style="margin-top:12px">{{ w }}</div>{% endfor %}
+  <form method="get" class="filters" style="margin-top:16px">
+    <label>Status<select name="status"><option value="" {{ 'selected' if not status }}>All</option>
+      {% for s in opts.status %}<option {{ 'selected' if s == status }}>{{ s }}</option>{% endfor %}</select></label>
+    <label>Month issued<select name="month"><option value="">All</option>
+      {% for m in opts.month %}<option {{ 'selected' if m == a.month }}>{{ m }}</option>{% endfor %}</select></label>
+    <label>Reseller<select name="reseller" style="max-width:260px"><option value="">All</option>
+      {% for r in opts.reseller %}<option {{ 'selected' if r == a.reseller }}>{{ r }}</option>{% endfor %}</select></label>
+    <div class="seg" role="radiogroup" aria-label="Pricing basis">
+      <input type="radio" id="b1" name="basis" value="profile" {{ 'checked' if basis == 'profile' }}><label for="b1">Based on profile</label>
+      <input type="radio" id="b2" name="basis" value="sans" {{ 'checked' if basis == 'sans' }}><label for="b2">Based on SANs</label>
+    </div>
+    {% if a.customer %}<input type="hidden" name="customer" value="{{ a.customer }}">{% endif %}
+    <button class="dark" style="margin-bottom:12px">Apply</button>
+  </form>
+  {% if a.customer %}<p style="margin:0"><span class="pill">Customer: {{ a.customer }}</span>
+    <a href="{{ url_for('issuance_report', token=token, **(a|dict_without('customer'))) }}">Show all customers</a></p>{% endif %}
+</div>
+
+<div class="row">
+  <div class="stat g"><span>Certificates</span><b>{{ stats.count }}</b></div>
+  <div class="stat l"><span>Total {{ rep.cur }}</span><b>{{ stats.total|money }}</b></div>
+  <div class="stat p"><span>Wildcard duplicates (free)</span><b>{{ stats.dups }}</b></div>
+  <div class="stat p"><span>No price found</span><b>{{ stats.missing }}</b></div>
+</div>
+
+<div class="card">
+  <h2>{{ customers|length }} customer{{ 's' if customers|length != 1 }}</h2>
+  <p class="muted">Grouped by customer and the product the SANs need. Prices {{ 'from the licensed product (profile)' if basis == 'profile' else 'from the SAN-based product' }}.</p>
+  {% for c in customers %}
+  <details class="cust" {{ 'open' if a.customer }}>
+    <summary><b>{{ c.customer or '(no customer)' }}</b>
+      <span class="muted hide-sm">{{ c.count }} cert{{ 's' if c.count != 1 }}</span>
+      {% if c.missing %}<span class="pill err hide-sm">{{ c.missing }} unpriced</span>{% else %}<span class="hide-sm"></span>{% endif %}
+      <span class="num"><b>{{ c.total|money }}</b></span></summary>
+    <div class="tbl" style="margin:0 0 12px"><table><tr><th>Product (SAN-based)</th><th class="num">Certificates</th><th class="num">Total</th></tr>
+    {% for p in c.profiles %}<tr><td>{{ p.name }}</td><td class="num">{{ p.rows|length }}</td><td class="num">{% if p.missing == p.rows|length %}<span class="pill err">no price</span>{% else %}{{ p.total|money }}{% if p.missing %} <span class="pill err">{{ p.missing }} unpriced</span>{% endif %}{% endif %}</td></tr>{% endfor %}</table></div>
+    {% if a.customer %}
+    <div class="tbl"><table><tr><th>Common name</th><th>SANs</th><th>Product</th><th>Request</th><th>Issued</th><th class="num">SANs billed</th><th class="num">Price</th></tr>
+    {% for p in c.profiles %}{% for r in p.rows %}<tr>
+      <td>{{ r.common_name or '' }}</td><td style="max-width:320px;overflow-wrap:anywhere;font-size:12px">{{ r.subject_alt_names or '' }}</td>
+      <td>{{ r.licenses }}{% if r.wildcard_dup %} <span class="pill ok">duplicate</span>{% endif %}</td><td>{{ r.req_type or '' }}</td>
+      <td style="white-space:nowrap">{{ r.issued.strftime('%Y-%m-%d') if r.issued and r.issued.strftime else (r.issued or '') }}</td>
+      <td class="num">{{ r.san_count }}</td>
+      <td class="num">{% if r[key] is number %}{{ r[key]|money }}{% else %}<span class="pill err">{{ r[key] }}</span>{% endif %}</td></tr>{% endfor %}{% endfor %}
+    </table></div>
+    {% else %}<p style="margin:0 0 14px"><a href="{{ url_for('issuance_report', token=token, customer=c.customer, **(a|dict_without('customer'))) }}">Show {{ c.count }} certificate{{ 's' if c.count != 1 }}</a></p>{% endif %}
+  </details>
+  {% else %}<p class="muted">No certificates match these filters.</p>{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

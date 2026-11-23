@@ -133,6 +133,7 @@ def test_settings(monkeypatch, tmp_path):
     class R:
         ok, status_code, text = True, 200, "[]"
     monkeypatch.setattr(a.SPP, "call", lambda self, m, p, **kw: used.append((self.c("account_id"), self.c("client_secret"))) or R())
+    monkeypatch.setattr(a, "price_lists", lambda: [])  # Settings also lists price lists; not what this test counts
     c = a.app.test_client()
     with c.session_transaction() as s:
         s["user"], s["csrf"] = "u", "t"

@@ -63,6 +63,7 @@ code{background:var(--soft);padding:1px 6px;border-radius:6px;font-size:12px}
   <div class="brand"><i>S</i> SPP Tool</div>
   <a class="nav {{ 'on' if ep == 'dashboard' }}" href="{{ url_for('dashboard') }}">{{ icon('<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>') }}<span>Dashboard</span></a>
   <a class="nav {{ 'on' if ep == 'customers' }}" href="{{ url_for('customers') }}">{{ icon('<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6"/><path d="M16 4a4 4 0 0 1 0 8M22 21c0-3-2-5-4-5.5"/>') }}<span>Customers</span></a>
+  <a class="nav {{ 'on' if ep and ep.startswith('issuance') }}" href="{{ url_for('issuance_upload') }}">{{ icon('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 17v-3M12 17v-6M16 17v-2"/>') }}<span>Issuance report</span></a>
   <a class="nav {{ 'on' if kind_ == 'subscriptions' }}" href="{{ url_for('bulk_form', kind='subscriptions') }}">{{ icon('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/>') }}<span>New subscriptions</span></a>
   <a class="nav {{ 'on' if kind_ == 'inventory' }}" href="{{ url_for('bulk_form', kind='inventory') }}">{{ icon('<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>') }}<span>Add inventory</span></a>
   <div class="grow"></div>
