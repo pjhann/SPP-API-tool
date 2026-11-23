@@ -4,6 +4,8 @@ from functools import wraps
 from urllib.parse import quote
 
 import requests
+
+import issuance
 from flask import Flask, Response, abort, redirect, render_template, request, session, url_for
 
 logging.basicConfig(level=logging.INFO)
@@ -13,7 +15,7 @@ app.secret_key = E["SECRET_KEY"]
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=E.get("COOKIE_SECURE", "1") == "1",  # set COOKIE_SECURE=0 only for local http
-    MAX_CONTENT_LENGTH=2 * 1024 * 1024,
+    MAX_CONTENT_LENGTH=32 * 1024 * 1024,  # issuance exports are several MB; CSV uploads are capped by MAX_ROWS
 )
 
 # Connection settings: a value saved on the Settings page wins over the env var, which wins over the default.
@@ -136,12 +138,12 @@ class SPP:
 
 
 spp = SPP()
-STORE, RESULTS = {}, {}  # shortcut: in-memory, so run gunicorn with 1 worker; use Redis/DB for more
+STORE, RESULTS, REPORTS = {}, {}, {}  # shortcut: in-memory, so run gunicorn with 1 worker; use Redis/DB for more
 
 
 def prune():
     cutoff = time.time() - 3600
-    for d in (STORE, RESULTS):
+    for d in (STORE, RESULTS, REPORTS):
         for k in [k for k, v in d.items() if v["t"] < cutoff]:
             d.pop(k, None)
 
@@ -291,7 +293,158 @@ def settings():
                 msg = f"Could not connect: {e}"
         ok = bool(ok)
     return render_template("settings.html", v=vals, msg=msg, ok=ok, secret_set=bool(conf("client_secret")),
-                           saved=conf("account_id"), client=conf("client_id"))
+                           saved=conf("account_id"), client=conf("client_id"), pricing=pricing(),
+                           lists=price_lists() if conf("client_id") and conf("account_id") else None,
+                           pricing_msg=request.args.get("pricing"), term=PRICE_TERM)
+
+
+# ---------- issuance report pricing ----------
+# Price groups of the issuance report template; each is mapped to an SPP price list in Settings.
+DEFAULT_SPECIAL = ["Kesko Corporation", "OP Osuuskunta", "CGI Suomi Oy", "Fujitsu Finland Oy",
+                   "Valtion tieto- ja viestintätekniikkakeskus Valtori", "2M-IT"]
+LIST_ID_RE = re.compile(r"[A-Za-z0-9_-]{0,64}")  # goes into the URL path
+PRICE_TERM = "ONE_YEAR"
+
+
+def pricing():
+    p = SETTINGS.get("pricing") or {}
+    return {"own_account": p.get("own_account", "Mintly Oy"), "base": p.get("base", ""), "reseller": p.get("reseller", ""),
+            "special": p.get("special", [{"name": n, "list": ""} for n in DEFAULT_SPECIAL])}
+
+
+def price_lists():
+    """[{id, name}] of the partner's SPP price lists, or None when they cannot be read."""
+    try:
+        return [{"id": str(x.get("id")), "name": x.get("name") or str(x.get("id"))} for x in all_pages("/pricelist")]
+    except (requests.RequestException, ValueError, AttributeError):
+        return None
+
+
+def num(v):
+    try:
+        return float(str(v).replace(",", ".").replace(" ", ""))
+    except (TypeError, ValueError):
+        return None
+
+
+def load_prices(cfg, term=PRICE_TERM):
+    """Price table {group (lower case): {SPP product code: price}} from the mapped SPP price lists."""
+    want = {issuance.BASE_GROUP: cfg["base"], issuance.RESELLER_GROUP: cfg["reseller"],
+            **{s["name"]: s["list"] for s in cfg["special"]}}
+    lists, table, warn, cur = {}, {}, [], set()
+    for group, lid in want.items():
+        if not lid:
+            warn.append(f"No price list is chosen for '{group}' in Settings, so its certificates show no price.")
+            continue
+        if lid not in lists:
+            r = spp.call("GET", f"/pricelist/{quote(lid, safe='')}")
+            r.raise_for_status()
+            lists[lid] = r.json()
+            pl = lists[lid]
+            if num(pl.get("modifier_rate")):
+                warn.append(f"Price list '{pl.get('name')}' has a modifier rate of {pl['modifier_rate']}; "
+                            "it is not applied, prices are shown as listed.")
+        pl = lists[lid]
+        cur.add(pl.get("currency") or "")
+        items = next((ti.get("items_as_list") or [] for ti in pl.get("term_items") or [] if ti.get("term") == term), None)
+        if items is None:
+            warn.append(f"Price list '{pl.get('name')}' ({group}) has no {term} prices.")
+        table[group.lower()] = {i.get("product"): num(i.get("price")) for i in items or []
+                                if i.get("enabled") is not False and num(i.get("price")) is not None}
+    return table, "/".join(sorted(c for c in cur if c)), warn
+
+
+@app.post("/settings/pricing")
+@login_required
+def settings_pricing():
+    f = request.form
+    special = [{"name": n.strip(), "list": l.strip()} for n, l in zip(f.getlist("special_name"), f.getlist("special_list"))
+               if n.strip()][:30]
+    ids = [f.get("base", "").strip(), f.get("reseller", "").strip(), *(s["list"] for s in special)]
+    if not f.get("own_account", "").strip() or not all(LIST_ID_RE.fullmatch(i) for i in ids):
+        return redirect(url_for("settings", pricing="invalid"))
+    save_settings({**SETTINGS, "pricing": {"own_account": f["own_account"].strip(), "base": ids[0], "reseller": ids[1],
+                                           "special": special}})
+    app.logger.info("Issuance pricing changed by %s", session["user"])
+    return redirect(url_for("settings", pricing="saved"))
+
+
+# ---------- issuance report ----------
+def report_filters(rows, a):
+    st, mo, rs, cu = (a.get(k, d) for k, d in (("status", "Issued"), ("month", ""), ("reseller", ""), ("customer", "")))
+    return [r for r in rows if (not st or str(r.get("status") or "") == st) and (not mo or issuance.month(r.get("issued")) == mo)
+            and (not rs or str(r.get("reseller_name") or "") == rs) and (not cu or str(r.get("customer_name") or "") == cu)]
+
+
+@app.route("/issuance", methods=["GET", "POST"])
+@login_required
+def issuance_upload():
+    if request.method == "GET":
+        return render_template("issuance.html")
+    f = request.files.get("file")
+    if not f or not f.filename.lower().endswith(".xlsx"):
+        return render_template("issuance.html", error="Choose the issuance export as an .xlsx file.")
+    try:
+        rows = issuance.read_xlsx(f.stream)
+        cfg = pricing()
+        table, cur, warn = load_prices(cfg)
+    except ValueError as e:
+        return render_template("issuance.html", error=str(e))
+    except requests.RequestException as e:
+        return render_template("issuance.html", error=f"Could not load price lists from SPP: {e}")
+    issuance.compute(rows, lambda name, code, group: table.get(group.lower(), {}).get(code),
+                     [s["name"] for s in cfg["special"]], cfg["own_account"])
+    prune()
+    token = secrets.token_urlsafe(16)
+    REPORTS[token] = {"user": session["user"], "rows": rows, "t": time.time(), "name": f.filename, "cur": cur, "warn": warn}
+    app.logger.info("issuance report %s by %s: %d rows", f.filename, session["user"], len(rows))
+    return redirect(url_for("issuance_report", token=token))
+
+
+def own_report(token):
+    rep = REPORTS.get(token)
+    return rep if rep and rep["user"] == session["user"] else None
+
+
+@app.get("/issuance/<token>")
+@login_required
+def issuance_report(token):
+    rep = own_report(token)
+    if not rep:
+        return render_template("issuance.html", error="That report has expired (reports are kept for an hour). Upload the file again.")
+    basis = request.args.get("basis") if request.args.get("basis") in ("profile", "sans") else "profile"
+    rows = report_filters(rep["rows"], request.args)
+    customers, key = issuance.summarize(rows, basis)
+    opts = {"status": sorted({str(r.get("status")) for r in rep["rows"] if r.get("status")}),
+            "month": sorted({issuance.month(r.get("issued")) for r in rep["rows"]} - {""}, reverse=True),
+            "reseller": sorted({str(r.get("reseller_name")) for r in rep["rows"] if r.get("reseller_name")}, key=str.lower)}
+    stats = {"count": len(rows), "total": sum(c["total"] for c in customers), "missing": sum(c["missing"] for c in customers),
+             "dups": sum(r["wildcard_dup"] for r in rows)}
+    return render_template("issuance.html", rep=rep, token=token, customers=customers, key=key, basis=basis, opts=opts,
+                           stats=stats, a=request.args, status=request.args.get("status", "Issued"))
+
+
+@app.get("/issuance/<token>/download")
+@login_required
+def issuance_download(token):
+    rep = own_report(token)
+    if not rep:
+        abort(404)
+    buf = io.BytesIO()
+    issuance.write_xlsx(report_filters(rep["rows"], request.args), buf)
+    name = rep["name"].rsplit(".", 1)[0] + "_report.xlsx"
+    return Response(buf.getvalue(), mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename=\"{quote(name)}\""})
+
+
+@app.template_filter("dict_without")
+def dict_without(d, key):
+    return {k: v for k, v in d.items() if k != key}
+
+
+@app.template_filter("money")
+def money(v):
+    return f"{v:,.2f}".replace(",", "\u00a0").replace(".", ",") if isinstance(v, (int, float)) else (v or "")
 
 
 # ---------- dashboard: report by customer URI ----------

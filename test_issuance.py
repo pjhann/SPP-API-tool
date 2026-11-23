@@ -1,0 +1,162 @@
+import datetime as dt
+import io
+import os
+
+os.environ.update(SECRET_KEY="x", APP_USER="u", APP_PASSWORD="p", SPP_ACCOUNT_ID="123",
+                  SPP_CLIENT_ID="i", SPP_CLIENT_SECRET="s", COOKIE_SECURE="0")
+import openpyxl
+import issuance as I
+
+OV = "scm.customer.certificate.ssl.ov.sectigo."
+D = dt.datetime
+PRICES = {  # group -> {SPP code: price}
+    "perushinnasto": {"PUB_SSL_OV_SDC": 165, "PUB_SSL_OV_MDC": 268, "PUB_SSL_OV_MDC2": 222, "PUB_SSL_OV_MDC4": 314,
+                      "PUB_SSL_OV_WC": 628, "PUB_DOMAIN_OV": 43},
+    "jälleenmyyjä": {"PUB_SSL_OV_SDC": 148},
+    "cgi suomi oy": {"PUB_SSL_OV_SDC": 113, "PUB_SSL_OV_WC": 423},
+}
+price = lambda name, code, group: PRICES.get(group.lower(), {}).get(code)
+
+
+def row(cust="Acme", res="MINTLY OY", sans="dNSName=a.fi", m=OV + "single", issued=D(2026, 5, 1), **kw):
+    return {"customer_name": cust, "reseller_name": res, "subject_alt_names": sans, "license_key_prefix": m,
+            "issued": issued, "status": "Issued", **kw}
+
+
+def test_san_count():
+    assert I.san_count("dNSName=a.fi, dNSName=www.a.fi") == 1           # www of a listed name is free
+    assert I.san_count("dNSName=www.b.fi") == 1                          # www alone is billed
+    assert I.san_count("dNSName=*.a.fi, dNSName=x.a.fi, DNSNAME=a.fi") == 2  # *.a.fi covers a.fi, not x.a.fi
+    assert I.san_count("dNSName=*.a.fi, dNSName=a.fi") == 1
+    assert I.san_count("") == I.san_count(None) == 1                     # no SANs: the common name
+
+
+def test_price_groups():
+    sp = ["CGI Suomi Oy", "OP Osuuskunta"]
+    assert I.price_group("op osuuskunta ", "Elisa", sp, "Mintly Oy") == "OP Osuuskunta"  # customer first
+    assert I.price_group("Acme", "CGI SUOMI OY", sp, "Mintly Oy") == "CGI Suomi Oy"      # then reseller
+    assert I.price_group("Acme", "Elisa Oyj", sp, "Mintly Oy") == I.RESELLER_GROUP
+    assert I.price_group("Acme", "MINTLY OY", sp, "Mintly Oy") == I.BASE_GROUP           # own account, any case
+    assert I.price_group("Acme", "", sp, "Mintly Oy") == I.BASE_GROUP
+
+
+def test_compute_profiles_prices_and_duplicates():
+    rows = I.compute([
+        row(sans="dNSName=a.fi, dNSName=www.a.fi"),                                       # OV single, 1 SAN
+        row(m=OV + "multy", sans=", ".join(f"dNSName=h{i}.fi" for i in range(5))),        # OV MDC incl. 3, 5 SANs
+        row(m=OV + "wildcard", sans="dNSName=*.w.fi, dNSName=w.fi", issued=D(2026, 6, 1)),  # later: duplicate
+        row(m=OV + "wildcard", sans="dNSName=*.W.fi, dNSName=w.fi", issued=D(2026, 1, 1)),  # earliest: charged
+        row(res="CGI Suomi Oy"),                                                          # special reseller
+        row(res="Elisa Oyj"),                                                             # reseller list lacks nothing
+        row(m="scm.customer.certificate.unknown", type_name=""),
+    ], price, ["CGI Suomi Oy"])
+    single, multi, dup, first, cgi, elisa, unknown = rows
+    assert single["san_count"] == 1 and single["profile_sans"] == "OV Single Domain Certificate"
+    assert single["price_profile"] == single["price_sans"] == 165
+    # profile basis: MDC (3 included) + 2 extra SANs; SAN basis: 4-domain product + 1 extra
+    assert multi["price_profile"] == 268 + 2 * 43 and multi["profile_sans"] == "OV Multi-Domain Certificate: 4 Domains"
+    assert multi["price_sans"] == 314 + 43
+    assert (dup["wildcard_dup"], first["wildcard_dup"]) == (1, 0)   # by issue date, not file order
+    assert dup["licenses"] == "OV Wildcard Duplicate Certificate" and dup["price_profile"] == dup["price_sans"] == 0
+    assert first["licenses"] == "OV Wildcard Certificate" and first["price_profile"] == 628
+    assert cgi["group"] == "CGI Suomi Oy" and cgi["price_profile"] == 113
+    assert elisa["group"] == I.RESELLER_GROUP and elisa["price_profile"] == 148
+    assert unknown["friendly_name"] == "Key not found" and unknown["price_profile"] == I.NO_PRICE
+
+
+def xlsx(header, rows):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Raw data"
+    ws.append(header)
+    for r in rows:
+        ws.append(r)
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return buf
+
+
+HEADER = ["SPP Customer Name", "Partner Account Name", "Id", "Customer Id", "Status", "Common Name",
+          "Subject Alt Names", "Issued", "License Key Prefix", "Type Name"]  # Sectigo order: Id/Customer Id in C/D
+
+
+def test_read_xlsx_by_header_and_missing_columns():
+    rows = I.read_xlsx(xlsx(HEADER, [["Acme", "MINTLY OY", 7, 70, "Issued", "a.fi", "dNSName=a.fi", D(2026, 5, 1), OV + "single", None],
+                                     [None] * 10]))
+    assert len(rows) == 1 and rows[0]["id"] == 7 and rows[0]["customer_name"] == "Acme"
+    try:
+        I.read_xlsx(xlsx(["Id", "Status"], [[1, "Issued"]]))
+        raise AssertionError("expected ValueError")
+    except ValueError as e:
+        assert "SPP Customer Name" in str(e)
+    try:
+        I.read_xlsx(io.BytesIO(b"not excel"))
+        raise AssertionError("expected ValueError")
+    except ValueError:
+        pass
+
+
+def test_write_xlsx_keeps_formula_text_as_text():
+    buf = io.BytesIO()
+    I.write_xlsx(I.compute([row(cust="=HYPERLINK(\"x\")")], price, []), buf)
+    buf.seek(0)
+    ws = openpyxl.load_workbook(buf)["Formulated data"]
+    assert ws["C2"].value == '=HYPERLINK("x")' and ws["C2"].data_type == "s"
+
+
+def test_issuance_routes(monkeypatch, tmp_path):
+    import app as a
+    monkeypatch.setattr(a, "SETTINGS_FILE", str(tmp_path / "s.json"))
+    monkeypatch.setattr(a, "SETTINGS", {"pricing": {"own_account": "Mintly Oy", "base": "pl-1", "reseller": "",
+                                                    "special": [{"name": "CGI Suomi Oy", "list": "pl-2"}]}})
+    lists = {"/pricelist/pl-1": {"name": "Base", "currency": "EUR", "term_items": [
+        {"term": "TWO_YEARS", "items_as_list": [{"product": "PUB_SSL_OV_SDC", "price": "999"}]},
+        {"term": "ONE_YEAR", "items_as_list": [{"product": "PUB_SSL_OV_SDC", "price": "165.00", "enabled": True},
+                                               {"product": "PUB_SSL_OV_WC", "price": "628", "enabled": False}]}]},
+        "/pricelist/pl-2": {"name": "CGI", "currency": "EUR", "modifier_rate": "5",
+                            "term_items": [{"term": "ONE_YEAR", "items_as_list": [{"product": "PUB_SSL_OV_SDC", "price": "113"}]}]}}
+
+    class R:
+        def __init__(self, p): self.p = p
+        def raise_for_status(self): pass
+        def json(self): return lists[self.p]
+    monkeypatch.setattr(a.spp, "call", lambda m, p, **kw: R(p))
+    c = a.app.test_client()
+    with c.session_transaction() as s:
+        s["user"], s["csrf"] = "u", "t"
+    up = xlsx(HEADER, [["Acme", "MINTLY OY", 1, 10, "Issued", "a.fi", "dNSName=a.fi", D(2026, 5, 1), OV + "single", None],
+                       ["Bee", "CGI Suomi Oy", 2, 20, "Issued", "b.fi", "dNSName=b.fi", D(2026, 6, 1), OV + "single", None],
+                       ["Cee", "MINTLY OY", 3, 30, "Issued", "*.c.fi", "dNSName=*.c.fi", D(2026, 6, 1), OV + "wildcard", None],
+                       ["Old", "MINTLY OY", 4, 40, "Expired", "o.fi", "dNSName=o.fi", D(2025, 1, 1), OV + "single", None]])
+    r = c.post("/issuance", data={"csrf": "t", "file": (up, "issued.xlsx")})
+    assert r.status_code == 302
+    page = c.get(r.location).get_data(as_text=True)
+    assert "Acme" in page and "Bee" in page and "Old" not in page              # default filter: Issued
+    assert "278,00" in page                                                     # 165 + 113; WC disabled -> unpriced
+    assert "No price list is chosen for &#39;Jälleenmyyjä&#39;" in page and "modifier rate of 5" in page
+    page = c.get(r.location + "?status=&month=2025-01").get_data(as_text=True)
+    assert "Old" in page and "Acme" not in page
+    dl = c.get(r.location + "/download?status=Issued&customer=Bee")
+    ws = openpyxl.load_workbook(io.BytesIO(dl.data))["Formulated data"]
+    assert ws.max_row == 2 and ws["C2"].value == "Bee"
+    with c.session_transaction() as s:
+        s["user"] = "someone-else"
+    assert "expired" in c.get(r.location).get_data(as_text=True) and c.get(r.location + "/download").status_code == 404
+    with c.session_transaction() as s:
+        s["user"] = "u"
+    assert "Choose the issuance export" in c.post("/issuance", data={"csrf": "t", "file": (io.BytesIO(b"x"), "a.csv")}).get_data(as_text=True)
+
+
+def test_pricing_settings_saved(monkeypatch, tmp_path):
+    import app as a
+    monkeypatch.setattr(a, "SETTINGS_FILE", str(tmp_path / "s.json"))
+    monkeypatch.setattr(a, "SETTINGS", {})
+    c = a.app.test_client()
+    with c.session_transaction() as s:
+        s["user"], s["csrf"] = "u", "t"
+    form = {"csrf": "t", "own_account": "Mintly Oy", "base": "pl-1", "reseller": "pl-2",
+            "special_name": ["Kesko Corporation", "", "OP Osuuskunta"], "special_list": ["pl-3", "pl-x", "pl-4"]}
+    assert "pricing=saved" in c.post("/settings/pricing", data=form).location
+    assert a.pricing()["special"] == [{"name": "Kesko Corporation", "list": "pl-3"}, {"name": "OP Osuuskunta", "list": "pl-4"}]
+    assert "pricing=invalid" in c.post("/settings/pricing", data={**form, "base": "../x"}).location

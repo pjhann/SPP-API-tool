@@ -28,4 +28,55 @@
   {% if secret_set %}<span class="pill ok">Secret set</span>{% else %}<span class="pill err">No secret</span>{% endif %}</p>
   <p class="muted">The secret is never shown. Saved settings override <code>.env</code>.</p></div>
 </div>
+<div class="card" id="pricing">
+<h2>Issuance report pricing</h2>
+<p class="muted">Which SPP price list prices each group in the issuance report ({{ term }} prices). A certificate gets its
+customer's list if the customer is listed below, else its reseller's list if the reseller is listed, else the general
+reseller list, or the base list for your own direct customers.</p>
+{% if pricing_msg == 'saved' %}<div class="note" role="status">Pricing saved.</div>
+{% elif pricing_msg == 'invalid' %}<div class="note err" role="status">Not saved: your account name is required, and price list IDs may only contain letters, digits, - and _.</div>{% endif %}
+{% if lists is none %}<div class="note err">Price lists could not be loaded from SPP (check the connection above), so enter price list IDs by hand.</div>{% endif %}
+{% macro pick(name, value, label) %}
+  {% if lists is not none %}<select name="{{ name }}" aria-label="{{ label }}" style="min-width:240px"><option value="">(none)</option>
+    {% for l in lists %}<option value="{{ l.id }}" {{ 'selected' if l.id == value }}>{{ l.name }}</option>{% endfor %}
+    {% if value and value not in lists|map(attribute='id') %}<option value="{{ value }}" selected>{{ value }} (not found in SPP)</option>{% endif %}</select>
+  {% else %}<input name="{{ name }}" value="{{ value }}" placeholder="Price list ID" aria-label="{{ label }}" style="min-width:240px">{% endif %}
+{% endmacro %}
+<form method="post" action="{{ url_for('settings_pricing') }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Your partner account name (direct customers)<input name="own_account" value="{{ pricing.own_account }}" required style="min-width:240px"></label>
+  <p><label>Base list (Perushinnasto){{ pick('base', pricing.base, 'Base price list') }}</label>
+  <label>Resellers in general (Jälleenmyyjä){{ pick('reseller', pricing.reseller, 'Reseller price list') }}</label></p>
+  <h3>Special pricing</h3>
+  <div id="special">
+  {% for s in pricing.special or [{'name': '', 'list': ''}] %}
+  <div class="sp" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:4px">
+    <label>Customer or reseller name<input name="special_name" value="{{ s.name }}" style="min-width:280px"></label>
+    <label>Price list{{ pick('special_list', s.list, 'Price list for ' ~ s.name) }}</label>
+    <button type="button" data-rm aria-label="Remove {{ s.name }}" style="margin-bottom:12px">&times;</button>
+  </div>
+  {% endfor %}
+  </div>
+  <p><button type="button" id="addsp">+ Add customer or reseller</button></p>
+  <p><button class="dark">Save pricing</button></p>
+</form>
+<script>
+(function () {
+  var box = document.getElementById('special');
+  document.getElementById('addsp').addEventListener('click', function () {
+    var src = box.querySelector('.sp'); if (!src) return;
+    var n = src.cloneNode(true);
+    n.querySelectorAll('input').forEach(function (i) { i.value = ''; });
+    n.querySelectorAll('select').forEach(function (s) { s.value = ''; });
+    n.querySelector('[data-rm]').setAttribute('aria-label', 'Remove this row');
+    box.appendChild(n); n.querySelector('input').focus();
+  });
+  box.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-rm]'); if (!b) return;
+    var row = b.closest('.sp');
+    if (box.querySelectorAll('.sp').length > 1) row.remove(); else row.querySelectorAll('input,select').forEach(function (i) { i.value = ''; });
+  });
+})();
+</script>
+</div>
 {% endblock %}
