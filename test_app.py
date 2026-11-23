@@ -148,3 +148,24 @@ def test_settings(monkeypatch, tmp_path):
     assert a.conf("account_id") == "acc-2" and a.conf("client_secret") == "new-secret" and a.conf("base_url") == "https://api.example/partner"
     assert a.load_settings()["client_id"] == "cid2" and os.stat(a.SETTINGS_FILE).st_mode & 0o077 == 0
     assert "new-secret" not in c.get("/settings").get_data(as_text=True)
+
+
+def test_multiple_subscriptions_from_form(monkeypatch):
+    calls = []
+    monkeypatch.setattr(a.spp, "call", lambda m, p, **kw: calls.append(p) or FakeResp())
+    c = a.app.test_client()
+    with c.session_transaction() as s:
+        s["user"], s["csrf"] = "u", "t"
+
+    def form(n, **over):
+        d = {k: [""] * n for k in ("customer_id", *a.SUB_FIELDS)}
+        d["customer_id"] = [str(100 + i) for i in range(n)]
+        d.update(over)
+        return {"csrf": "t", **d}
+    page = c.post("/bulk/subscriptions/preview", data=form(3, plan=["", "ENTERPRISE_CLM_STD", ""], customer_id=["100", "", "102"])).get_data(as_text=True)
+    assert "Subscription 1: customer 100" in page and "Subscription 3: customer 102" in page
+    assert "Subscription 2: customer_id missing" in page and "2 order(s) ready" in page and not calls
+    token = page.split('name="token" value="')[1].split('"')[0]
+    c.post("/bulk/run", data={"csrf": "t", "token": token})
+    assert calls == ["/customers/100/servicesubscriptions", "/customers/102/servicesubscriptions"]
+    assert "1 to 10 subscriptions" in c.post("/bulk/subscriptions/preview", data=form(11)).get_data(as_text=True)

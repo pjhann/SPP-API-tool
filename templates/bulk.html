@@ -14,6 +14,9 @@
 button:disabled{opacity:.4;cursor:not-allowed}[hidden]{display:none!important}
 @media (max-width:820px){.actionbar{margin:16px -18px -18px;padding:12px 18px;border-radius:0 0 20px 20px}}
 .price{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}.price>div{background:var(--soft);border-radius:14px;padding:12px 16px;min-width:180px}
+.sub{border:1px solid var(--line);border-radius:18px;padding:10px 18px 4px;margin:0 0 12px;position:relative}
+.sub legend{font-weight:600;padding:0 6px}
+.sub .rm{position:absolute;top:6px;right:10px;width:34px;height:34px;padding:0;font-size:20px;line-height:1}
 .price b{display:block;font-size:20px;font-weight:600}
 </style>
 <div class="card">
@@ -29,7 +32,7 @@ button:disabled{opacity:.4;cursor:not-allowed}[hidden]{display:none!important}
 {% elif token is defined %}
   <div class="note" style="background:var(--lav-soft);color:#4b2fb5">Review your order. Nothing has been sent to SPP yet.</div>
   {% if errs %}<div class="note err">{{ errs|length }} row(s) rejected and will be skipped:
-  <ul style="margin:6px 0 0">{% for n, m in errs %}<li>line {{ n }}: {{ m }}</li>{% endfor %}</ul></div>{% endif %}
+  <ul style="margin:6px 0 0">{% for n, m in errs %}<li>{{ n if n is string else "line " ~ n }}: {{ m }}</li>{% endfor %}</ul></div>{% endif %}
   {% if jobs and kind == 'inventory' %}
     {% for j in jobs %}
     <div style="border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:12px">
@@ -48,6 +51,14 @@ button:disabled{opacity:.4;cursor:not-allowed}[hidden]{display:none!important}
 {{ j.json|tojson(indent=2) }}</pre></details>
     </div>
     {% endfor %}
+  {% elif jobs and kind == 'subscriptions' %}
+  <div class="tbl"><table><tr><th>Order</th><th>Plan</th><th>Term</th><th>Start</th><th>Auto-renew</th><th>Reference</th><th>EULA email</th></tr>
+  {% for j in jobs %}<tr><td><b style="font-weight:500">{{ j.label }}</b></td><td>{{ j.json.plan or 'default' }}</td><td>{{ j.json.term or 'default' }}</td>
+  <td>{{ (j.json.start_date or 'now')[:10] }}</td><td>{{ 'no' if j.json.autorenew == false else 'yes' }}</td><td>{{ j.json.reference_id }}</td>
+  <td>{{ j.json.service_request.eula_recipient_email }}</td></tr>{% endfor %}</table></div>
+  <details><summary class="muted" style="cursor:pointer">Requests sent to SPP</summary>
+  {% for j in jobs %}<pre style="margin-top:8px">{{ j.method }} {{ j.path }}
+{{ j.json|tojson(indent=2) }}</pre>{% endfor %}</details>
   {% elif jobs %}
   <div class="tbl"><table><tr><th>Request</th><th>Path</th><th>Body</th></tr>
   {% for j in jobs %}<tr><td>{{ j.label }}</td><td>{{ j.method }} {{ j.path }}</td><td><pre>{{ j.json|tojson }}</pre></td></tr>{% endfor %}</table></div>
@@ -60,20 +71,52 @@ button:disabled{opacity:.4;cursor:not-allowed}[hidden]{display:none!important}
   {% else %}<p>Nothing valid to send. <button type="button" onclick="history.back()">Back</button></p>{% endif %}
 
 {% else %}
-  <h3>Single order</h3>
+  <h3>{{ 'Subscriptions' if kind == 'subscriptions' else 'Single order' }}</h3>
   <form method="post" action="{{ url_for('bulk_preview', kind=kind) }}" id="order">
     <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if kind == 'subscriptions' %}
+    <div id="subs">
+    <fieldset class="sub">
+      <legend>Subscription <span data-n>1</span></legend>
+      <button type="button" class="rm" data-rm aria-label="Remove this subscription" hidden>&times;</button>
+      <p><label>Customer ID <input name="customer_id" required></label>
+      <label>Plan <select name="plan"><option value="">(default)</option>{% for p in plans %}<option>{{ p }}</option>{% endfor %}</select></label>
+      <label>Term <select name="term"><option value="">(default)</option>{% for t in terms %}<option>{{ t }}</option>{% endfor %}</select></label></p>
+      <p><label>Start date <input name="start_date" type="date"></label>
+      <label>Auto-renew <select name="autorenew"><option value="">(default: yes)</option><option>true</option><option>false</option></select></label>
+      <label>Reference <input name="reference_id"></label>
+      <label>EULA recipient email <input name="eula_recipient_email" type="email"></label></p>
+    </fieldset>
+    </div>
+    <button type="button" id="add">+ Add subscription</button>
+    <div class="actionbar"><span id="subcount" class="muted" aria-live="polite">1 of {{ max_subs }} subscriptions. Nothing is sent until you confirm.</span><button class="dark">Review order</button></div>
+    <script>
+    (function () {
+      var box = document.getElementById('subs'), add = document.getElementById('add'), cnt = document.getElementById('subcount'), MAX = {{ max_subs }};
+      var blank = box.querySelector('fieldset').cloneNode(true);
+      function renumber() {
+        var fs = box.querySelectorAll('fieldset');
+        fs.forEach(function (f, i) { f.querySelector('[data-n]').textContent = i + 1; f.querySelector('[data-rm]').hidden = fs.length < 2; });
+        add.disabled = fs.length >= MAX;
+        cnt.textContent = fs.length + ' of ' + MAX + ' subscriptions. Nothing is sent until you confirm.';
+      }
+      add.addEventListener('click', function () {
+        if (box.children.length >= MAX) return;
+        var f = blank.cloneNode(true); box.appendChild(f); renumber(); f.querySelector('input').focus();
+      });
+      box.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-rm]'); if (!b) return;
+        b.closest('fieldset').remove(); renumber(); add.focus();
+      });
+      renumber();
+    })();
+    </script>
+    {% else %}
     <p><label>Customer ID <input name="customer_id" required></label>
-    {% if kind == 'inventory' %}<label>Subscription ID <input name="subscription_id" required></label>{% endif %}</p>
+    <label>Subscription ID <input name="subscription_id" required></label></p>
     <p><label>Term <select name="term"><option value="">(default)</option>{% for t in terms %}<option>{{ t }}</option>{% endfor %}</select></label>
     <label>Start date <input name="start_date" type="date"></label>
     <label>Reference <input name="reference_id"></label></p>
-    {% if kind == 'subscriptions' %}
-    <p><label>Plan <select name="plan"><option value="">(default)</option>{% for p in plans %}<option>{{ p }}</option>{% endfor %}</select></label>
-    <label>Auto-renew <select name="autorenew"><option value="">(default: yes)</option><option>true</option><option>false</option></select></label>
-    <label>EULA recipient email <input name="eula_recipient_email" type="email"></label></p>
-    <div class="actionbar"><span class="muted">Nothing is sent until you confirm on the next page.</span><button class="dark">Review order</button></div>
-    {% else %}
     <p class="muted">Quantity to buy per product. Leave blank to skip.</p>
     {% for cat, prods in groups %}
     <details class="cat" {{ 'open' if loop.first }}>
