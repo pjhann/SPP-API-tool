@@ -1,0 +1,9 @@
+services:
+  spp-tool:
+    build: .
+    env_file: .env
+    ports:
+      - "127.0.0.1:8000:8000"  # localhost only; put a TLS reverse proxy in front to expose it
+    volumes:
+      - ./data:/app/data  # Settings page (SPP account ID) is saved here
+    restart: unless-stopped

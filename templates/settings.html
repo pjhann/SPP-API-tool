@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% block body %}
+<div class="card">
+<h1>Settings</h1>
+<p class="muted">Which SPP partner account this tool works on, and the API client it signs in with. Test first, then save.</p>
+{% if msg %}<div class="note {{ '' if ok else 'err' }}" role="status">{{ msg }}</div>{% endif %}
+<form method="post" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h3>SPP account</h3>
+  <label>Partner account ID<input name="account_id" value="{{ v.account_id }}" required pattern="[A-Za-z0-9_\-]{1,64}" style="min-width:280px"></label>
+
+  <h3 style="margin-top:10px">API account</h3>
+  <p class="muted" style="margin-top:-6px">OAuth 2.0 client credentials from the Sectigo Partner Platform.</p>
+  <label>Client ID<input name="client_id" value="{{ v.client_id }}" required style="min-width:280px"></label>
+  <label>Client secret<input name="client_secret" type="password" autocomplete="new-password" style="min-width:280px"
+    placeholder="{{ 'Saved. Leave blank to keep it' if secret_set else 'Required' }}" {{ '' if secret_set else 'required' }}></label>
+
+  <details style="margin:4px 0 12px"><summary class="muted" style="cursor:pointer">Advanced: endpoints</summary>
+  <p><label style="display:flex">Token URL<input name="token_url" value="{{ v.token_url }}" required pattern="https://.+"></label>
+  <label style="display:flex">API base URL<input name="base_url" value="{{ v.base_url }}" required pattern="https://.+"></label></p>
+  </details>
+
+  <p><button name="action" value="test">Test connection</button> <button class="dark" name="action" value="save">Save</button></p>
+</form>
+</div>
+<div class="row">
+  <div class="card"><h3>Active account</h3><p>{% if saved %}<span class="pill ok">{{ saved }}</span>{% else %}<span class="pill err">Not set</span>{% endif %}</p></div>
+  <div class="card"><h3>API client</h3><p>{% if client %}<span class="pill ok">{{ client }}</span>{% else %}<span class="pill err">Not set</span>{% endif %}
+  {% if secret_set %}<span class="pill ok">Secret set</span>{% else %}<span class="pill err">No secret</span>{% endif %}</p>
+  <p class="muted">The secret is never shown. Saved settings override <code>.env</code>.</p></div>
+</div>
+{% endblock %}

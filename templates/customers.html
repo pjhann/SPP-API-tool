@@ -1,14 +1,16 @@
 {% extends "base.html" %}{% block body %}
-<h2>Customers</h2>
+<div class="card">
+<h1>Customers</h1>
 <form method="get">
-Filter <input name="filter" value="{{ request.args.get('filter','') }}" placeholder="key=value">
-Size <input name="size" type="number" min="1" value="{{ p.size }}" style="width:5em">
-<button>Search</button> <a href="{{ url_for('customers_csv') }}">Download all as CSV</a>
+<label>Filter<input name="filter" value="{{ request.args.get('filter','') }}" placeholder="key=value"></label>
+<label>Page size<input name="size" type="number" min="1" value="{{ p.size }}" style="width:7em"></label>
+<button class="dark">Search</button> <a class="btn" href="{{ url_for('customers_csv') }}">Download all as CSV</a>
 </form>
-{% if error %}<p class="err">{{ error }}</p>{% endif %}
-<table><tr>{% for c in cols %}<th>{{ c }}</th>{% endfor %}</tr>
-{% for r in rows %}<tr>{% for c in cols %}<td>{{ r.get(c, '') }}</td>{% endfor %}</tr>{% endfor %}</table>
-<p>{% if p.page > 0 %}<a href="{{ url_for('customers', page=p.page-1, size=p.size, filter=request.args.get('filter')) }}">&larr; Prev</a>{% endif %}
-Page {{ p.page }}
-{% if rows %}<a href="{{ url_for('customers', page=p.page+1, size=p.size, filter=request.args.get('filter')) }}">Next &rarr;</a>{% endif %}</p>
+{% if error %}<div class="note err">{{ error }}</div>{% endif %}
+<div class="tbl"><table><tr>{% for c in cols %}<th>{{ c }}</th>{% endfor %}</tr>
+{% for r in rows %}<tr>{% for c in cols %}<td>{{ r.get(c, '') }}</td>{% endfor %}</tr>{% endfor %}</table></div>
+<p>{% if p.page > 0 %}<a class="btn" href="{{ url_for('customers', page=p.page-1, size=p.size, filter=request.args.get('filter')) }}">&larr; Prev</a>{% endif %}
+<span class="muted">Page {{ p.page }}</span>
+{% if rows %}<a class="btn" href="{{ url_for('customers', page=p.page+1, size=p.size, filter=request.args.get('filter')) }}">Next &rarr;</a>{% endif %}</p>
+</div>
 {% endblock %}

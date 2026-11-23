@@ -1,6 +1,9 @@
-{% extends "base.html" %}{% block body %}
-<h2>Log in</h2>{% if err %}<p class="err">{{ err }}</p>{% endif %}
+{% extends "base.html" %}{% block anon %}
+<div class="card">
+<div class="brand" style="display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;margin-bottom:18px">
+<span style="width:34px;height:34px;border-radius:10px;background:var(--ink);color:var(--green);display:grid;place-items:center">S</span> SPP Tool</div>
+<h1>Log in</h1>{% if err %}<div class="note err">{{ err }}</div>{% endif %}
 <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}">
-<p><input name="user" placeholder="User" autofocus></p>
-<p><input name="password" type="password" placeholder="Password"></p>
-<button>Log in</button></form>{% endblock %}
+<p><input name="user" placeholder="User" aria-label="User" autofocus style="width:100%"></p>
+<p><input name="password" type="password" placeholder="Password" aria-label="Password" style="width:100%"></p>
+<button class="dark" style="width:100%">Log in</button></form></div>{% endblock %}

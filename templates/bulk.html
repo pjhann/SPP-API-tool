@@ -1,34 +1,60 @@
 {% extends "base.html" %}{% block body %}
-<h2>Bulk {{ kind }}</h2>
-{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<div class="card">
+<h1>{{ 'New subscriptions' if kind == 'subscriptions' else 'Add inventory' }}</h1>
+{% if error %}<div class="note err">{{ error }}</div>{% endif %}
 
 {% if results %}
   <p>{{ results|selectattr('ok')|list|length }} succeeded, {{ results|rejectattr('ok')|list|length }} failed.
   <a href="{{ url_for('bulk_results', token=token) }}">Download results CSV</a></p>
-  <table><tr><th>Row</th><th>Status</th><th>Response</th></tr>
-  {% for r in results %}<tr><td>{{ r.row }}</td><td class="{{ 'ok' if r.ok else 'err' }}">{{ r.status }}</td><td><pre>{{ r.detail }}</pre></td></tr>{% endfor %}</table>
+  <div class="tbl"><table><tr><th>Row</th><th>Status</th><th>Response</th></tr>
+  {% for r in results %}<tr><td>{{ r.row }}</td><td><span class="pill {{ 'ok' if r.ok else 'err' }}">{{ r.status }}</span></td><td><pre>{{ r.detail }}</pre></td></tr>{% endfor %}</table></div>
 
 {% elif token is defined %}
   <p><b>Preview only, nothing has been sent yet.</b></p>
   {% if errs %}<p class="err">{{ errs|length }} row(s) rejected and will be skipped:</p>
   <ul>{% for n, m in errs %}<li class="err">line {{ n }}: {{ m }}</li>{% endfor %}</ul>{% endif %}
   {% if jobs %}
-  <table><tr><th>Request</th><th>Path</th><th>Body</th></tr>
-  {% for j in jobs %}<tr><td>{{ j.label }}</td><td>{{ j.method }} {{ j.path }}</td><td><pre>{{ j.json|tojson }}</pre></td></tr>{% endfor %}</table>
+  <div class="tbl"><table><tr><th>Request</th><th>Path</th><th>Body</th></tr>
+  {% for j in jobs %}<tr><td>{{ j.label }}</td><td>{{ j.method }} {{ j.path }}</td><td><pre>{{ j.json|tojson }}</pre></td></tr>{% endfor %}</table></div>
   <form method="post" action="{{ url_for('bulk_run') }}" onsubmit="return confirm('Send {{ jobs|length }} request(s) to SPP now?')">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token" value="{{ token }}">
-    <p><button>Send {{ jobs|length }} request(s)</button></p></form>
+    <p><button class="dark">Send {{ jobs|length }} request(s)</button></p></form>
   {% else %}<p>Nothing valid to send.</p>{% endif %}
 
 {% else %}
+  <h3>Single order</h3>
+  <form method="post" action="{{ url_for('bulk_preview', kind=kind) }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p><label>Customer ID <input name="customer_id" required></label>
+    {% if kind == 'inventory' %}<label>Subscription ID <input name="subscription_id" required></label>{% endif %}</p>
+    <p><label>Term <select name="term"><option value="">(default)</option>{% for t in terms %}<option>{{ t }}</option>{% endfor %}</select></label>
+    <label>Start date <input name="start_date" type="date"></label>
+    <label>Reference <input name="reference_id"></label></p>
+    {% if kind == 'subscriptions' %}
+    <p><label>Plan <select name="plan"><option value="">(default)</option>{% for p in plans %}<option>{{ p }}</option>{% endfor %}</select></label>
+    <label>Auto-renew <select name="autorenew"><option value="">(default: yes)</option><option>true</option><option>false</option></select></label>
+    <label>EULA recipient email <input name="eula_recipient_email" type="email"></label></p>
+    {% else %}
+    <p>Quantity to buy per certificate product (leave blank to skip):</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px">
+    {% for p in products %}<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--soft);border-radius:12px;padding:6px 6px 6px 14px">
+    <span style="font-size:12px;font-weight:500;min-width:0;overflow-wrap:anywhere" id="l_{{ p }}">{{ p }}</span>
+    <input aria-labelledby="l_{{ p }}" name="qty_{{ p }}" type="number" min="1" placeholder="0" style="width:5.5em;flex:none;background:#fff"></div>{% endfor %}</div>
+    {% endif %}
+    <p><button class="dark">Preview</button></p></form>
+  </div><div class="card">
+
+  <h3>Bulk from CSV</h3>
   {% if kind == 'subscriptions' %}
-  <p>CSV columns: <code>customer_id</code> (required), <code>term</code>, <code>autorenew</code>, <code>start_date</code>, <code>plan</code>, <code>reference_id</code>.</p>
+  <p>CSV columns: <code>customer_id</code> (required), <code>term</code>, <code>autorenew</code>, <code>start_date</code>, <code>plan</code>, <code>reference_id</code>, <code>eula_recipient_email</code>
+  (needed unless the customer already accepted the EULA).</p>
   {% else %}
-  <p>CSV columns: <code>customer_id</code>, <code>subscription_id</code> (required), optional <code>term</code>, <code>start_date</code>, <code>reference_id</code>.
-  Every other column is sent as an inventory item field, so its header must match the SPP "Set inventory" item field name. Rows with the same customer, subscription, term, start date and reference are sent as one order.</p>
+  <p>CSV columns: <code>customer_id</code>, <code>subscription_id</code>, <code>product</code>, <code>quantity</code> (required), optional <code>term</code>, <code>start_date</code>, <code>reference_id</code>.
+  One row per product. Rows with the same customer, subscription, term, start date and reference are sent as one order.</p>
   {% endif %}
   <form method="post" action="{{ url_for('bulk_preview', kind=kind) }}" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="file" name="file" accept=".csv" required> <button>Preview</button></form>
+    <input type="file" name="file" accept=".csv" required> <button class="dark">Preview</button></form>
 {% endif %}
+</div>
 {% endblock %}
