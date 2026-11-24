@@ -594,6 +594,23 @@ def run(jobs):
     return out
 
 
+def add_future_totals(jobs, errs):
+    """SPP needs future_total: the quantity held next term. It is a total, so add what is bought to what the
+    subscription already holds for next term; sending only the bought amount would shrink the subscription at renewal."""
+    for j in list(jobs):
+        try:  # shortcut: one GET per order; fine for the form and normal CSVs, batch it if uploads get large
+            r = spp.call("GET", j["path"])
+            r.raise_for_status()
+            held = {leaf.get("product"): leaf.get("future_total") or 0 for leaf in leaves((r.json() or {}).get("items"))}
+        except (requests.RequestException, ValueError, AttributeError) as e:
+            errs.append((j["label"], f"skipped, the current inventory could not be read: {e}"))
+            jobs.remove(j)
+            continue
+        j["held"] = held  # shown on the preview; not sent
+        for it in j["json"]["items_as_list"]:
+            it["future_total"] = held.get(it["product"], 0) + it["current_total"]
+
+
 def add_prices(jobs):
     """Ask SPP what each inventory order would cost (its preview call places no order)."""
     if len(jobs) > 20:  # shortcut: one API call per order, so big CSV uploads skip prices; batch them if needed
@@ -652,6 +669,7 @@ def bulk_preview(kind):
         for j in jobs:
             j["label"] = re.sub(r"^line (\d+)", lambda m: f"Subscription {int(m[1]) - 1}", j["label"])
     if kind == "inventory":
+        add_future_totals(jobs, errs)
         add_prices(jobs)
     prune()
     token = secrets.token_urlsafe(16)
