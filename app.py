@@ -350,11 +350,13 @@ def load_prices(cfg, term=PRICE_TERM):
                             "it is not applied, prices are shown as listed.")
         pl = lists[lid]
         cur.add(pl.get("currency") or "")
-        items = next((ti.get("items_as_list") or [] for ti in pl.get("term_items") or [] if ti.get("term") == term), None)
-        if items is None:
-            warn.append(f"Price list '{pl.get('name')}' ({group}) has no {term} prices.")
+        # SPP returns either a flat items_as_list (as documented) or a product tree under items (as it really does)
+        items = next((ti.get("items_as_list") or list(leaves(ti.get("items")))
+                      for ti in pl.get("term_items") or [] if ti.get("term") == term), None)
         table[group.lower()] = {i.get("product"): num(i.get("price")) for i in items or []
                                 if i.get("enabled") is not False and num(i.get("price")) is not None}
+        if not table[group.lower()]:
+            warn.append(f"Price list '{pl.get('name')}' ({group}) has no usable {term} prices.")
     return table, "/".join(sorted(c for c in cur if c)), warn
 
 

@@ -115,7 +115,9 @@ def test_issuance_routes(monkeypatch, tmp_path):
         {"term": "ONE_YEAR", "items_as_list": [{"product": "PUB_SSL_OV_SDC", "price": "165.00", "enabled": True},
                                                {"product": "PUB_SSL_OV_WC", "price": "628", "enabled": False}]}]},
         "/pricelist/pl-2": {"name": "CGI", "currency": "EUR", "modifier_rate": "5",
-                            "term_items": [{"term": "ONE_YEAR", "items_as_list": [{"product": "PUB_SSL_OV_SDC", "price": "113"}]}]}}
+                            "term_items": [{"term": "ONE_YEAR", "enabled": True, "items": {"children": [  # tree, as SPP returns it
+                                {"friendly_name": "Public Certificates", "level": "FAMILY", "children": [
+                                    {"product": "PUB_SSL_OV_SDC", "price": "113", "enabled": True, "level": "PRODUCT"}]}]}}]}}
 
     class R:
         def __init__(self, p): self.p = p
