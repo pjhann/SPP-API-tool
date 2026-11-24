@@ -26,6 +26,8 @@ CONF = {
     "client_secret": ("SPP_CLIENT_SECRET", ""),
     "token_url": ("SPP_TOKEN_URL", "https://auth.sso.sectigo.com/auth/realms/apiclients/protocol/openid-connect/token"),
     "base_url": ("SPP_BASE_URL", "https://partnerapi.enterprise.sectigo.com/api/v1/partner"),
+    # "1" skips TLS certificate checks on API base URL calls only; the token endpoint (client secret) stays verified.
+    "insecure": ("SPP_INSECURE_API", ""),
 }
 SETTINGS_FILE = E.get("SETTINGS_FILE", "data/settings.json")
 ACCOUNT_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")  # it goes into the URL path
@@ -106,7 +108,7 @@ class SPP:
         self.over, self._tok, self._exp = over or {}, None, 0
 
     def c(self, k):
-        return self.over.get(k) or conf(k)
+        return self.over[k] if k in self.over else conf(k)
 
     def token(self):
         if not self._tok or time.time() > self._exp - 60:
@@ -124,7 +126,7 @@ class SPP:
         refreshed = False
         base = self.c("base_url").rstrip("/") + "/" + self.c("account_id")
         for attempt in range(4):
-            r = requests.request(method, base + path, timeout=60,
+            r = requests.request(method, base + path, timeout=60, verify=not self.c("insecure"),
                                  headers={"Authorization": "Bearer " + self.token()}, **kw)
             if r.status_code == 401 and not refreshed:
                 self._tok, refreshed = None, True
@@ -282,6 +284,8 @@ def settings():
             save_settings({**SETTINGS, **vals, "client_secret": secret})
             spp._tok = None  # next call fetches a token with the new client
             app.logger.info("SPP settings changed by %s (account %s, client %s)", session["user"], vals["account_id"], vals["client_id"])
+            if vals["insecure"]:
+                app.logger.warning("SSL override ON: API certificate checks disabled by %s", session["user"])
             msg, ok = "Saved. All pages now use these settings.", True
         else:
             try:

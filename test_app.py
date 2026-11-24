@@ -170,3 +170,18 @@ def test_multiple_subscriptions_from_form(monkeypatch):
     c.post("/bulk/run", data={"csrf": "t", "token": token})
     assert calls == ["/customers/100/servicesubscriptions", "/customers/102/servicesubscriptions"]
     assert "1 to 10 subscriptions" in c.post("/bulk/subscriptions/preview", data=form(11)).get_data(as_text=True)
+
+
+def test_ssl_override_only_for_api_calls(monkeypatch):
+    seen = []
+
+    class R:
+        status_code, ok = 200, True
+        def raise_for_status(self): pass
+        def json(self): return {"access_token": "t", "expires_in": 300}
+    monkeypatch.setattr(a.requests, "post", lambda url, **kw: seen.append(("token", kw.get("verify", True))) or R())
+    monkeypatch.setattr(a.requests, "request", lambda m, url, **kw: seen.append(("api", kw["verify"])) or R())
+    monkeypatch.setattr(a, "SETTINGS", {"insecure": "1"})
+    a.SPP().call("GET", "/customers")
+    a.SPP({"insecure": ""}).call("GET", "/customers")  # unticked in the form beats the saved value when testing
+    assert seen == [("token", True), ("api", False), ("token", True), ("api", True)]
