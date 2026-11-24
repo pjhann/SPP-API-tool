@@ -38,6 +38,8 @@
   <form method="get" class="filters" style="margin-top:16px">
     <label>Status<select name="status"><option value="" {{ 'selected' if not status }}>All</option>
       {% for s in opts.status %}<option {{ 'selected' if s == status }}>{{ s }}</option>{% endfor %}</select></label>
+    <label>Year issued<select name="year"><option value="">All</option>
+      {% for y in opts.year %}<option {{ 'selected' if y == a.year }}>{{ y }}</option>{% endfor %}</select></label>
     <label>Month issued<select name="month"><option value="">All</option>
       {% for m in opts.month %}<option {{ 'selected' if m == a.month }}>{{ m }}</option>{% endfor %}</select></label>
     <label>Reseller<select name="reseller" style="max-width:260px"><option value="">All</option>
