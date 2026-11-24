@@ -2,6 +2,7 @@
 <div class="card">
 <h1>Settings</h1>
 <p class="muted">Which SPP partner account this tool works on, and the API client it signs in with. Test first, then save.</p>
+{% if v.insecure %}<div class="note err" role="status"><b>SSL override is on:</b> API calls don't check the server certificate (Settings → Advanced).</div>{% endif %}
 {% if msg %}<div class="note {{ '' if ok else 'err' }}" role="status">{{ msg }}</div>{% endif %}
 <form method="post" autocomplete="off">
   <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -14,9 +15,15 @@
   <label>Client secret<input name="client_secret" type="password" autocomplete="new-password" style="min-width:280px"
     placeholder="{{ 'Saved. Leave blank to keep it' if secret_set else 'Required' }}" {{ '' if secret_set else 'required' }}></label>
 
-  <details style="margin:4px 0 12px"><summary class="muted" style="cursor:pointer">Advanced: endpoints</summary>
+  <details style="margin:4px 0 12px" {{ 'open' if v.insecure }}><summary class="muted" style="cursor:pointer">Advanced: endpoints</summary>
   <p><label style="display:flex">Token URL<input name="token_url" value="{{ v.token_url }}" required pattern="https://.+"></label>
   <label style="display:flex">API base URL<input name="base_url" value="{{ v.base_url }}" required pattern="https://.+"></label></p>
+  <p style="display:flex;gap:10px;align-items:flex-start;max-width:720px">
+    <input type="checkbox" id="insecure" name="insecure" value="1" {{ 'checked' if v.insecure }} style="margin-top:3px;flex:none">
+    <span><label for="insecure" style="display:inline;margin:0;font-size:14px;color:var(--ink)"><b style="font-weight:600">SSL override:</b> skip the certificate check for API calls</label><br>
+    <span class="muted" style="font-size:12px">Only for the API base URL. The token URL, which receives the client secret, is always checked.
+    Use this only while a certificate problem on your network is being fixed: while it's on, anyone between this app and Sectigo
+    could read or change the API traffic, including the short-lived API token.</span></span></p>
   </details>
 
   <p><button name="action" value="test">Test connection</button> <button class="dark" name="action" value="save">Save</button></p>
