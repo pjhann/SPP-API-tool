@@ -377,8 +377,9 @@ def settings_pricing():
 
 # ---------- issuance report ----------
 def report_filters(rows, a):
-    st, mo, rs, cu = (a.get(k, d) for k, d in (("status", "Issued"), ("month", ""), ("reseller", ""), ("customer", "")))
-    return [r for r in rows if (not st or str(r.get("status") or "") == st) and (not mo or issuance.month(r.get("issued")) == mo)
+    st, yr, mo, rs, cu = (a.get(k, d) for k, d in (("status", "Issued"), ("year", ""), ("month", ""), ("reseller", ""), ("customer", "")))
+    return [r for r in rows if (not st or str(r.get("status") or "") == st)
+            and (not yr or issuance.month(r.get("issued"))[:4] == yr) and (not mo or issuance.month(r.get("issued")) == mo)
             and (not rs or str(r.get("reseller_name") or "") == rs) and (not cu or str(r.get("customer_name") or "") == cu)]
 
 
@@ -423,6 +424,7 @@ def issuance_report(token):
     customers, key = issuance.summarize(rows, basis)
     opts = {"status": sorted({str(r.get("status")) for r in rep["rows"] if r.get("status")}),
             "month": sorted({issuance.month(r.get("issued")) for r in rep["rows"]} - {""}, reverse=True),
+            "year": sorted({issuance.month(r.get("issued"))[:4] for r in rep["rows"]} - {""}, reverse=True),
             "reseller": sorted({str(r.get("reseller_name")) for r in rep["rows"] if r.get("reseller_name")}, key=str.lower)}
     stats = {"count": len(rows), "total": sum(c["total"] for c in customers), "missing": sum(c["missing"] for c in customers),
              "dups": sum(r["wildcard_dup"] for r in rows)}

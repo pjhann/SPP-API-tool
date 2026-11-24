@@ -139,6 +139,8 @@ def test_issuance_routes(monkeypatch, tmp_path):
     assert "No price list is chosen for &#39;Jälleenmyyjä&#39;" in page and "modifier rate of 5" in page
     page = c.get(r.location + "?status=&month=2025-01").get_data(as_text=True)
     assert "Old" in page and "Acme" not in page
+    page = c.get(r.location + "?status=&year=2026").get_data(as_text=True)
+    assert "Acme" in page and "Bee" in page and "Old" not in page              # whole year, all its months
     dl = c.get(r.location + "/download?status=Issued&customer=Bee")
     ws = openpyxl.load_workbook(io.BytesIO(dl.data))["Formulated data"]
     assert ws.max_row == 2 and ws["C2"].value == "Bee"
