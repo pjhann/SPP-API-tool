@@ -1,11 +1,13 @@
 {% extends "base.html" %}{% block body %}
 <style>
-.crow summary{cursor:pointer;list-style:none;display:grid;grid-template-columns:minmax(90px,140px) 1fr minmax(110px,160px) auto;gap:16px;align-items:center;padding:12px 14px;background:var(--soft);border-radius:12px;margin-bottom:6px}
+.crow summary{cursor:pointer;list-style:none;display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr) minmax(0,170px) auto;gap:16px;align-items:center;padding:12px 14px;background:var(--soft);border-radius:12px;margin-bottom:6px}
 .crow summary::-webkit-details-marker{display:none}
 .crow summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s}
 .crow[open] summary::after{transform:rotate(45deg)}
-.chead{display:grid;grid-template-columns:minmax(90px,140px) 1fr minmax(110px,160px) auto;gap:16px;padding:0 14px 6px;font-size:12px;color:var(--muted)}
+.chead{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr) minmax(0,170px) auto;gap:16px;padding:0 14px 6px;font-size:12px;color:var(--muted)}
 .chead span:last-child{width:8px}
+.crow summary>span,.crow summary>b{min-width:0;overflow-wrap:anywhere}
+.cid{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
 .sub-box{border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:0 0 10px}
 @media (max-width:820px){.crow summary,.chead{grid-template-columns:1fr auto}.crow summary .hide-sm,.chead .hide-sm{display:none}}
 </style>
@@ -21,7 +23,7 @@
 <div class="chead" aria-hidden="true"><span class="hide-sm">Customer ID</span><span>Customer name</span><span class="hide-sm">License enforcement</span><span></span></div>
 {% for c in rows %}
 <details class="crow">
-  <summary><span class="hide-sm">{{ c.id }}</span><b style="font-weight:500">{{ c.name }}</b>
+  <summary><span class="hide-sm cid">{{ c.id }}</span><b style="font-weight:500">{{ c.name }}</b>
     <span class="hide-sm">{% if c.license_enforcement %}<span class="pill">{{ c.license_enforcement }}</span>{% endif %}</span></summary>
   <div style="padding:4px 4px 10px">
   {% set subs = [] %}
