@@ -2,8 +2,9 @@ import datetime as dt
 import io
 import os
 
-os.environ.update(SECRET_KEY="x", APP_USER="u", APP_PASSWORD="p", SPP_ACCOUNT_ID="123",
-                  SPP_CLIENT_ID="i", SPP_CLIENT_SECRET="s", COOKIE_SECURE="0")
+import tempfile
+os.environ.update(SECRET_KEY="x", APP_USER="u", APP_PASSWORD="p", SPP_ACCOUNT_ID="123", SPP_CLIENT_ID="i",
+                  SPP_CLIENT_SECRET="s", COOKIE_SECURE="0", SETTINGS_FILE=os.path.join(tempfile.mkdtemp(), "settings.json"))
 import openpyxl
 import issuance as I
 

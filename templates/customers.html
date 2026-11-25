@@ -1,14 +1,55 @@
 {% extends "base.html" %}{% block body %}
+<style>
+.crow summary{cursor:pointer;list-style:none;display:grid;grid-template-columns:minmax(90px,140px) 1fr minmax(110px,160px) auto;gap:16px;align-items:center;padding:12px 14px;background:var(--soft);border-radius:12px;margin-bottom:6px}
+.crow summary::-webkit-details-marker{display:none}
+.crow summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s}
+.crow[open] summary::after{transform:rotate(45deg)}
+.chead{display:grid;grid-template-columns:minmax(90px,140px) 1fr minmax(110px,160px) auto;gap:16px;padding:0 14px 6px;font-size:12px;color:var(--muted)}
+.chead span:last-child{width:8px}
+.sub-box{border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:0 0 10px}
+@media (max-width:820px){.crow summary,.chead{grid-template-columns:1fr auto}.crow summary .hide-sm,.chead .hide-sm{display:none}}
+</style>
 <div class="card">
 <h1>Customers</h1>
 <form method="get">
-<label>Filter<input name="filter" value="{{ request.args.get('filter','') }}" placeholder="key=value"></label>
+<label>Filter<input name="filter" value="{{ request.args.get('filter','') }}" placeholder="key=value, e.g. name=Acme"></label>
 <label>Page size<input name="size" type="number" min="1" value="{{ p.size }}" style="width:7em"></label>
 <button class="dark">Search</button> <a class="btn" href="{{ url_for('customers_csv') }}">Download all as CSV</a>
 </form>
 {% if error %}<div class="note err">{{ error }}</div>{% endif %}
-<div class="tbl"><table><tr>{% for c in cols %}<th>{{ c }}</th>{% endfor %}</tr>
-{% for r in rows %}<tr>{% for c in cols %}<td>{{ r.get(c, '') }}</td>{% endfor %}</tr>{% endfor %}</table></div>
+{% if rows %}
+<div class="chead" aria-hidden="true"><span class="hide-sm">Customer ID</span><span>Customer name</span><span class="hide-sm">License enforcement</span><span></span></div>
+{% for c in rows %}
+<details class="crow">
+  <summary><span class="hide-sm">{{ c.id }}</span><b style="font-weight:500">{{ c.name }}</b>
+    <span class="hide-sm">{% if c.license_enforcement %}<span class="pill">{{ c.license_enforcement }}</span>{% endif %}</span></summary>
+  <div style="padding:4px 4px 10px">
+  {% set subs = [] %}
+  {% for s in c.services or [] %}{% for sub in s.service_subscriptions or [] %}{% set _ = subs.append((s, sub)) %}{% endfor %}{% endfor %}
+  {% if not subs %}<p class="muted" style="margin:4px 10px 12px">No subscriptions.</p>{% endif %}
+  {% for s, sub in subs %}
+    <div class="sub-box">
+      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <b style="font-weight:600">Subscription {{ sub.id }}</b>
+        {% if sub.state %}<span class="pill {{ 'ok' if sub.state == 'ACTIVE' else 'warn' if sub.state == 'SUSPENDED' else 'err' }}">{{ sub.state }}</span>{% endif %}
+      </div>
+      <p class="muted" style="margin:6px 0 10px;font-size:13px">
+        {{ (sub.current_plan or {}).plan or '' }}{% if sub.term %} · {{ sub.term }}{% endif %}
+        {% if sub.start_date %} · {{ sub.start_date[:10] }} → {{ (sub.end_date or '')[:10] }}{% endif %}
+        · Auto-renew {{ 'on' if sub.autorenew else 'off' }}
+        {% if s.scm_uri %} · <span style="word-break:break-all">{{ s.scm_uri }}</span>{% endif %}</p>
+      {% if sub.items_as_list %}
+      <div class="tbl"><table><tr><th>Product</th><th style="text-align:right">This term</th><th style="text-align:right">Next term</th></tr>
+      {% for it in sub.items_as_list %}<tr><td>{{ it.friendly_name or it.product }}<small class="muted" style="display:block">{{ it.product }}</small></td>
+        <td style="text-align:right">{{ it.current_total if it.current_total is not none }}</td><td style="text-align:right">{{ it.future_total if it.future_total is not none }}</td></tr>{% endfor %}
+      </table></div>
+      {% else %}<p class="muted" style="margin:0">No inventory.</p>{% endif %}
+    </div>
+  {% endfor %}
+  </div>
+</details>
+{% endfor %}
+{% else %}<p class="muted">No customers on this page.</p>{% endif %}
 <p>{% if p.page > 0 %}<a class="btn" href="{{ url_for('customers', page=p.page-1, size=p.size, filter=request.args.get('filter')) }}">&larr; Prev</a>{% endif %}
 <span class="muted">Page {{ p.page }}</span>
 {% if rows %}<a class="btn" href="{{ url_for('customers', page=p.page+1, size=p.size, filter=request.args.get('filter')) }}">Next &rarr;</a>{% endif %}</p>

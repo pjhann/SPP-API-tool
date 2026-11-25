@@ -1,8 +1,16 @@
 import os
-os.environ.update(SECRET_KEY="x", APP_USER="u", APP_PASSWORD="p", SPP_ACCOUNT_ID="123",
-                  SPP_CLIENT_ID="i", SPP_CLIENT_SECRET="s", COOKIE_SECURE="0")
+import tempfile
+os.environ.update(SECRET_KEY="x", APP_USER="u", APP_PASSWORD="p", SPP_ACCOUNT_ID="123", SPP_CLIENT_ID="i",
+                  SPP_CLIENT_SECRET="s", COOKIE_SECURE="0", SETTINGS_FILE=os.path.join(tempfile.mkdtemp(), "settings.json"))
 import io
+import json
+import pytest
 import app as a
+
+
+@pytest.fixture(autouse=True)
+def no_customer_lookup(monkeypatch):
+    monkeypatch.setattr(a, "customer_names", lambda: {})  # tests that need names set their own
 
 
 def test_subs_parse():
@@ -219,3 +227,45 @@ def test_dates_from_excel_csv():
     jobs, errs = a.parse_inv([{"customer_id": "7", "subscription_id": "9", "product": "PRIV_SSL", "quantity": "1", "start_date": "11/25/2026"},
                               {"customer_id": "7", "subscription_id": "9", "product": "PRIV_CS", "quantity": "1", "start_date": "2026-11-25"}])
     assert not errs and len(jobs) == 1 and jobs[0]["json"]["start_date"] == z  # same day in two formats: one order
+
+
+def test_orders_are_logged_with_customer_name(monkeypatch, tmp_path):
+    monkeypatch.setattr(a, "SETTINGS_FILE", str(tmp_path / "settings.json"))
+    monkeypatch.setattr(a, "customer_names", lambda: {"7": "Acme Oy"})
+    monkeypatch.setattr(a.spp, "call", lambda m, p, **kw: FakeResp())
+    c = a.app.test_client()
+    with c.session_transaction() as s:
+        s["user"], s["csrf"] = "u", "t"
+    page = c.post("/bulk/subscriptions/preview", data={"csrf": "t", "customer_id": "7", "customer_name": "typed, not sent",
+                                                       "plan": "ENTERPRISE_NO_CLM"}).get_data(as_text=True)
+    assert "customer 7 (Acme Oy)" in page and "typed, not sent" not in page
+    token = page.split('name="token" value="')[1].split('"')[0]
+    c.post("/bulk/run", data={"csrf": "t", "token": token})
+    log = [json.loads(x) for x in (tmp_path / "orders.log").read_text(encoding="utf-8").splitlines()]
+    assert len(log) == 1 and log[0]["user"] == "u" and log[0]["kind"] == "subscriptions" and log[0]["status"] == 201
+    assert log[0]["order"] == "Subscription 1: customer 7 (Acme Oy)" and log[0]["request"] == "POST /customers/7/servicesubscriptions"
+    assert log[0]["body"]["plan"] == "ENTERPRISE_NO_CLM" and "customer_name" not in log[0]["body"]
+
+
+def test_customer_names_and_customers_page(monkeypatch):
+    monkeypatch.undo()  # drop the autouse stub; this test uses the real lookup
+    cust = [{"id": 7, "name": "Acme Oy", "license_enforcement": "LIMITED", "created": "2025-01-01T00:00:00Z",
+             "services": [{"scm_uri": "https://cert-manager.com/customer/acme", "service_subscriptions": [
+                 {"id": "sub-1", "state": "ACTIVE", "term": "ONE_YEAR", "autorenew": False,
+                  "items_as_list": [{"product": "PUB_SSL_OV_SDC", "friendly_name": "OV SSL", "current_total": 5, "future_total": 0}]}]}]}]
+
+    class R:
+        ok, status_code, text = True, 200, ""
+        def raise_for_status(self): pass
+        def json(self): return cust if self.page == 0 else []
+    def call(m, p, params=None, **kw):
+        r = R(); r.page = (params or {}).get("page", 0); return r
+    monkeypatch.setattr(a, "CUSTOMERS", {"t": 0, "names": {}})
+    monkeypatch.setattr(a.spp, "call", call)
+    c = a.app.test_client()
+    with c.session_transaction() as s:
+        s["user"] = "u"
+    assert c.get("/customers/names.json").get_json() == [{"id": "7", "name": "Acme Oy"}]
+    page = c.get("/customers").get_data(as_text=True)
+    assert "Acme Oy" in page and "LIMITED" in page and "Subscription sub-1" in page and "Auto-renew off" in page
+    assert "OV SSL" in page and "2025-01-01" not in page  # created/modified no longer shown
