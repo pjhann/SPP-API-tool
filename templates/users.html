@@ -1,0 +1,37 @@
+{% extends "base.html" %}{% block body %}
+<div class="card">
+<h1>Users</h1>
+<p class="muted">Admins can manage users and change Settings. Users can log in and use the tool, but can't open Settings or this page.</p>
+{% if msg %}<div class="note {{ '' if msg.endswith('d.') else 'err' }}" role="status">{{ msg }}</div>{% endif %}
+<div class="tbl"><table><tr><th>Username</th><th>Role</th><th>New password</th><th></th></tr>
+{% for name, u in users|dictsort %}
+<tr>
+  <td><b style="font-weight:500">{{ name }}</b>{% if name == me %} <span class="pill">you</span>{% endif %}</td>
+  <td colspan="2">
+    <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ name }}">
+      <select name="role" aria-label="Role for {{ name }}">{% for r in roles %}<option {{ 'selected' if r == u.role }}>{{ r }}</option>{% endfor %}</select>
+      <input type="password" name="password" autocomplete="new-password" minlength="{{ min_pw }}" placeholder="Leave blank to keep" aria-label="New password for {{ name }}">
+      <button name="action" value="update">Save</button>
+    </form>
+  </td>
+  <td style="text-align:right">
+    {% if name != me %}<form method="post" style="margin:0" onsubmit="return confirm('Delete user {{ name }}?')">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ name }}">
+      <button name="action" value="delete" aria-label="Delete {{ name }}">Delete</button></form>{% endif %}
+  </td>
+</tr>
+{% endfor %}
+</table></div>
+</div>
+<div class="card">
+<h2>Add user</h2>
+<form method="post" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="add">
+  <label>Username<input name="name" required pattern="[A-Za-z0-9._@\-]{1,64}"></label>
+  <label>Password<input type="password" name="password" required minlength="{{ min_pw }}" autocomplete="new-password"></label>
+  <label>Role<select name="role">{% for r in roles %}<option {{ 'selected' if r == 'user' }}>{{ r }}</option>{% endfor %}</select></label>
+  <p><button class="dark">Add user</button></p>
+</form>
+</div>
+{% endblock %}
