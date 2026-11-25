@@ -81,7 +81,8 @@ button:disabled{opacity:.4;cursor:not-allowed}[hidden]{display:none!important}
     <fieldset class="sub">
       <legend>Subscription <span data-n>1</span></legend>
       <button type="button" class="rm" data-rm aria-label="Remove this subscription" hidden>&times;</button>
-      <p><label>Customer ID <input name="customer_id" required></label>
+      <p><label>Customer name <input name="customer_name" list="cust-names" autocomplete="off" style="min-width:260px"></label>
+      <label>Customer ID <input name="customer_id" list="cust-ids" autocomplete="off" required></label>
       <label>Plan <select name="plan"><option value="">(default)</option>{% for p in plans %}<option>{{ p }}</option>{% endfor %}</select></label>
       <label>Term <select name="term"><option value="">(default)</option>{% for t in terms %}<option>{{ t }}</option>{% endfor %}</select></label></p>
       <p><label>Start date <input name="start_date" type="date"></label>
@@ -114,7 +115,8 @@ button:disabled{opacity:.4;cursor:not-allowed}[hidden]{display:none!important}
     })();
     </script>
     {% else %}
-    <p><label>Customer ID <input name="customer_id" required></label>
+    <p><label>Customer name <input name="customer_name" list="cust-names" autocomplete="off" style="min-width:260px"></label>
+      <label>Customer ID <input name="customer_id" list="cust-ids" autocomplete="off" required></label>
     <label>Subscription ID <input name="subscription_id" required></label></p>
     <p><label>Term <select name="term"><option value="">(default)</option>{% for t in terms %}<option>{{ t }}</option>{% endfor %}</select></label>
     <label>Start date <input name="start_date" type="date"></label>
@@ -147,6 +149,26 @@ button:disabled{opacity:.4;cursor:not-allowed}[hidden]{display:none!important}
     </script>
     {% endif %}
   </form>
+  <datalist id="cust-names"></datalist><datalist id="cust-ids"></datalist>
+  <script>
+  // Customer name <-> ID: picking or typing one fills the other in the same subscription (or the whole form).
+  (function () {
+    var form = document.getElementById('order'), byName = {}, byId = {};
+    fetch('{{ url_for("customer_names_json") }}').then(function (r) { return r.ok ? r.json() : []; }).then(function (list) {
+      var n = document.getElementById('cust-names'), i = document.getElementById('cust-ids');
+      list.forEach(function (c) {
+        byId[c.id] = c.name; byName[(c.name || '').trim().toLowerCase()] = c.id;
+        var o = document.createElement('option'); o.value = c.name; n.appendChild(o);
+        o = document.createElement('option'); o.value = c.id; o.label = c.name; i.appendChild(o);
+      });
+    }).catch(function () {});
+    form.addEventListener('input', function (e) {
+      var el = e.target, box = el.closest('fieldset') || form, v = el.value.trim();
+      if (el.name === 'customer_name' && byName[v.toLowerCase()] !== undefined) box.querySelector('[name=customer_id]').value = byName[v.toLowerCase()];
+      if (el.name === 'customer_id' && byId[v] !== undefined) box.querySelector('[name=customer_name]').value = byId[v];
+    });
+  })();
+  </script>
   </div><div class="card">
 
   <h3>Bulk from CSV</h3>

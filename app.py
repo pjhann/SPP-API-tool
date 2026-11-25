@@ -1,6 +1,6 @@
 """SPP bulk tool: browse customers, bulk-add subscriptions and inventory from CSV."""
 import csv, hmac, io, json, logging, os, re, secrets, time
-from datetime import datetime
+from datetime import datetime, timezone
 from functools import wraps
 from urllib.parse import quote
 
@@ -253,8 +253,27 @@ def customers():
         p["filter"] = request.args["filter"]
     r = spp.call("GET", "/customers", params=p)
     rows = rows_of(r.json()) if r.ok else []
-    return render_template("customers.html", p=p, rows=rows, cols=scalar_cols(rows),
-                           error=None if r.ok else f"{r.status_code} {r.text[:300]}")
+    return render_template("customers.html", p=p, rows=rows, error=None if r.ok else f"{r.status_code} {r.text[:300]}")
+
+
+CUSTOMERS = {"t": 0, "names": {}}
+
+
+def customer_names():
+    """{customer id: name}, cached for 5 minutes; {} when SPP cannot be reached."""
+    if time.time() - CUSTOMERS["t"] > 300:
+        try:
+            CUSTOMERS["names"] = {str(c.get("id")): c.get("name") or "" for c in all_pages("/customers")}
+            CUSTOMERS["t"] = time.time()
+        except (requests.RequestException, ValueError, AttributeError) as e:
+            app.logger.warning("customer list for name lookup failed: %s", e)
+    return CUSTOMERS["names"]
+
+
+@app.get("/customers/names.json")
+@login_required
+def customer_names_json():
+    return [{"id": i, "name": n} for i, n in customer_names().items()]
 
 
 @app.get("/customers.csv")
@@ -606,7 +625,20 @@ def parse_inv(rows):
 KINDS = {"subscriptions": parse_subs, "inventory": parse_inv}
 
 
-def run(jobs):
+def log_order(entry):
+    """One JSON line per order sent to SPP, in data/orders.log next to the settings, and in the container log."""
+    line = json.dumps(entry, ensure_ascii=False, default=str)
+    app.logger.info("order %s", line)
+    try:
+        path = os.path.join(os.path.dirname(SETTINGS_FILE) or ".", "orders.log")
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError as e:  # the order is already placed; a log failure must not hide its result
+        app.logger.error("could not write the order log: %s", e)
+
+
+def run(jobs, user, kind):
     out = []
     for j in jobs:
         try:
@@ -614,6 +646,9 @@ def run(jobs):
             out.append({"row": j["label"], "status": r.status_code, "ok": r.status_code < 300, "detail": r.text[:300]})
         except requests.RequestException as e:  # a POST that timed out may still have applied: check before re-running
             out.append({"row": j["label"], "status": "error", "ok": False, "detail": str(e)})
+        log_order({"time": datetime.now(timezone.utc).isoformat(timespec="seconds"), "user": user, "kind": kind,
+                   "order": j["label"], "request": f'{j["method"]} {j["path"]}', "body": j["json"],
+                   "status": out[-1]["status"], "ok": out[-1]["ok"], "response": out[-1]["detail"]})
     return out
 
 
@@ -699,6 +734,10 @@ def bulk_preview(kind):
         errs = [(f"Subscription {n - 1}", m) for n, m in errs]
         for j in jobs:
             j["label"] = re.sub(r"^line (\d+)", lambda m: f"Subscription {int(m[1]) - 1}", j["label"])
+    names = customer_names()  # show who each order is for on the preview and in the order log
+    for j in jobs:
+        j["label"] = re.sub(r"customer (\S+)", lambda m: f"customer {m[1]} ({names[m[1]]})" if names.get(m[1]) else m[0],
+                            j["label"], count=1)
     if kind == "inventory":
         add_future_totals(jobs, errs)
         add_prices(jobs)
@@ -715,7 +754,7 @@ def bulk_run():
     s = STORE.pop(token, None)  # pop: a double click or refresh cannot run the batch twice
     if not s or s["user"] != session["user"]:
         abort(400)
-    res = run(s["jobs"])
+    res = run(s["jobs"], s["user"], s["kind"])
     RESULTS[token] = {"user": s["user"], "rows": res, "t": time.time()}
     app.logger.info("bulk %s by %s: %d ok, %d failed", s["kind"], s["user"],
                     sum(r["ok"] for r in res), sum(not r["ok"] for r in res))
