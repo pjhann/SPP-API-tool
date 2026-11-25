@@ -370,6 +370,19 @@ def customer_names():
     return CUSTOMERS["names"]
 
 
+@app.get("/customers/<cid>/subscriptions")
+@login_required
+def customer_subscriptions(cid):
+    """HTML for one customer's subscriptions and inventory, loaded when the row is opened on the Customers page."""
+    r = spp.call("GET", f"/customers/{quote(cid, safe='')}/servicesubscriptions")
+    if not r.ok:
+        return render_template("customer_subs.html", subs=[], error=f"SPP answered {r.status_code}: {r.text[:200]}")
+    subs = rows_of(r.json())
+    for s in subs:  # inventory comes as items_as_list (documented) or as a product tree under items (as SPP returns it)
+        s["inventory"] = s.get("items_as_list") or [x for x in leaves(s.get("items")) if x.get("product")]
+    return render_template("customer_subs.html", subs=subs)
+
+
 @app.get("/customers/names.json")
 @login_required
 def customer_names_json():
