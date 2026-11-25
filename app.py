@@ -585,14 +585,14 @@ def parse_subs(rows):
             svc = {"service_type": "SCM_ENTERPRISE"}
             if "eula_recipient_email" in sr:
                 svc["eula_recipient_email"] = sr.pop("eula_recipient_email")
-            jobs.append(job(f"line {n}: customer {cid}", f"/customers/{quote(cid, safe='')}/servicesubscriptions",
-                            {"service_request": svc, **sr}))
+            jobs.append({**job(f"line {n}: customer {cid}", f"/customers/{quote(cid, safe='')}/servicesubscriptions",
+                                {"service_request": svc, **sr}), "customer_id": cid})
     return jobs, errs
 
 
 def parse_inv(rows):
     # One row per product; rows with the same customer, subscription, term, start date and reference become one order.
-    groups, errs = {}, []
+    groups, errs, skipped = {}, [], []
     for n, r in enumerate(rows, 2):
         cid, sid = r.pop("customer_id", ""), r.pop("subscription_id", "")
         extra = {k for k, v in r.items() if v} - INV_FIELDS
@@ -606,6 +606,8 @@ def parse_inv(rows):
             errs.append((n, f"bad term {meta[0]}"))
         elif meta[1] and not dt(meta[1]):
             errs.append((n, f"bad start_date {meta[1]}, use e.g. 2026-11-25"))
+        elif qty.strip("0") == "":  # 0 or blank: a product left at 0 in the template CSV, nothing to buy
+            skipped.append((n, f"{prod or 'product'}: quantity 0, not sent"))
         elif prod not in PRODUCTS:
             errs.append((n, f"bad product {prod or '(empty)'}"))
         elif not qty.isdigit() or int(qty) < 1:
@@ -619,7 +621,7 @@ def parse_inv(rows):
         body.update({k: v for k, v in (("term", term), ("start_date", start), ("reference_id", ref)) if v})
         jobs.append(job(f"customer {cid} / subscription {sid} ({len(items)} items)",
                         f"/customers/{quote(cid, safe='')}/servicesubscriptions/{quote(sid, safe='')}/inventory", body))
-    return jobs, errs
+    return jobs, errs, skipped
 
 
 KINDS = {"subscriptions": parse_subs, "inventory": parse_inv}
@@ -643,7 +645,10 @@ def run(jobs, user, kind):
     for j in jobs:
         try:
             r = spp.call(j["method"], j["path"], json=j["json"])
-            out.append({"row": j["label"], "status": r.status_code, "ok": r.status_code < 300, "detail": r.text[:300]})
+            out.append({"row": j["label"], "status": r.status_code, "ok": r.status_code < 300, "detail": r.text[:300],
+                        # SPP returns the created object's URI in Location; its id is the last segment
+                        "new_id": (r.headers.get("Location") or "").rstrip("/").rsplit("/", 1)[-1] if r.status_code < 300 else "",
+                        "customer_id": j.get("customer_id"), "body": j["json"]})
         except requests.RequestException as e:  # a POST that timed out may still have applied: check before re-running
             out.append({"row": j["label"], "status": "error", "ok": False, "detail": str(e)})
         log_order({"time": datetime.now(timezone.utc).isoformat(timespec="seconds"), "user": user, "kind": kind,
@@ -729,7 +734,8 @@ def bulk_preview(kind):
             return render_template("bulk.html", kind=kind, error="Enter a quantity for at least one product.")
     if len(rows) > MAX_ROWS:
         return render_template("bulk.html", kind=kind, error=f"Max {MAX_ROWS} rows per upload, got {len(rows)}.")
-    jobs, errs = KINDS[kind](rows)
+    jobs, errs, *rest = KINDS[kind](rows)  # parse_inv also returns rows skipped for quantity 0
+    skipped = rest[0] if rest else []
     if kind == "subscriptions" and not (f and f.filename):  # parsers count CSV lines (header = 1); the form counts entries
         errs = [(f"Subscription {n - 1}", m) for n, m in errs]
         for j in jobs:
@@ -744,7 +750,7 @@ def bulk_preview(kind):
     prune()
     token = secrets.token_urlsafe(16)
     STORE[token] = {"user": session["user"], "kind": kind, "jobs": jobs, "t": time.time()}
-    return render_template("bulk.html", kind=kind, jobs=jobs, errs=errs, token=token)
+    return render_template("bulk.html", kind=kind, jobs=jobs, errs=errs, skipped=skipped, token=token)
 
 
 @app.post("/bulk/run")
@@ -755,7 +761,7 @@ def bulk_run():
     if not s or s["user"] != session["user"]:
         abort(400)
     res = run(s["jobs"], s["user"], s["kind"])
-    RESULTS[token] = {"user": s["user"], "rows": res, "t": time.time()}
+    RESULTS[token] = {"user": s["user"], "kind": s["kind"], "rows": res, "t": time.time()}
     app.logger.info("bulk %s by %s: %d ok, %d failed", s["kind"], s["user"],
                     sum(r["ok"] for r in res), sum(not r["ok"] for r in res))
     return render_template("bulk.html", kind=s["kind"], results=res, token=token)
@@ -768,3 +774,18 @@ def bulk_results(token):
     if not s or s["user"] != session["user"]:
         abort(404)
     return csv_response(s["rows"], ["row", "status", "ok", "detail"], "results.csv")
+
+
+INVENTORY_TEMPLATE_PRODUCTS = ["PUB_SSL_OV_SDC", "PUB_SSL_OV_MDC2", "PUB_SSL_OV_MDC", "PUB_SSL_OV_MDC4", "PUB_SSL_OV_WC"]
+
+
+@app.get("/bulk/results/<token>/inventory.csv")
+@login_required
+def bulk_inventory_template(token):
+    """Add inventory CSV for the subscriptions just created: one row per product, quantity 0 to fill in."""
+    s = RESULTS.get(token)
+    if not s or s["user"] != session["user"]:
+        abort(404)
+    rows = [{"customer_id": r["customer_id"], "subscription_id": r["new_id"], "product": p, "quantity": 0}
+            for r in s["rows"] if r["ok"] and r.get("new_id") for p in INVENTORY_TEMPLATE_PRODUCTS]
+    return csv_response(rows, ["customer_id", "subscription_id", "product", "quantity"], "inventory_import.csv")

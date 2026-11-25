@@ -25,6 +25,17 @@ button:disabled{opacity:.4;cursor:not-allowed}[hidden]{display:none!important}
 {% if error %}<div class="note err">{{ error }}</div>{% endif %}
 
 {% if results %}
+  {% set created = results|selectattr('ok')|selectattr('new_id')|list if kind == 'subscriptions' else [] %}
+  {% if created %}
+  <h2>Subscriptions created</h2>
+  <div class="tbl"><table><tr><th>Customer</th><th>Subscription ID</th><th>Plan</th><th>Term</th><th>Start</th><th>Auto-renew</th><th>Reference</th></tr>
+  {% for r in created %}<tr><td>{{ r.row }}</td><td style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px">{{ r.new_id }}</td>
+    <td>{{ r.body.plan or 'default' }}</td><td>{{ r.body.term or 'default' }}</td><td>{{ (r.body.start_date or 'now')[:10] }}</td>
+    <td>{{ 'no' if r.body.autorenew == false else 'yes' }}</td><td>{{ r.body.reference_id or '' }}</td></tr>{% endfor %}</table></div>
+  <p><a class="btn dark" href="{{ url_for('bulk_inventory_template', token=token) }}">Download inventory CSV for these subscriptions</a>
+  <span class="muted" style="font-size:13px">One row per OV product with quantity 0: fill in the quantities and upload it under Add inventory. Rows left at 0 are not sent.</span></p>
+  <h3 style="margin-top:22px">All results</h3>
+  {% endif %}
   <p>{{ results|selectattr('ok')|list|length }} succeeded, {{ results|rejectattr('ok')|list|length }} failed.
   <a href="{{ url_for('bulk_results', token=token) }}">Download results CSV</a></p>
   <div class="tbl"><table><tr><th>Row</th><th>Status</th><th>Response</th></tr>
@@ -32,6 +43,8 @@ button:disabled{opacity:.4;cursor:not-allowed}[hidden]{display:none!important}
 
 {% elif token is defined %}
   <div class="note" style="background:var(--lav-soft);color:#4b2fb5">Review your order. Nothing has been sent to SPP yet.</div>
+  {% if skipped %}<div class="note warn">{{ skipped|length }} row(s) have quantity 0 and will not be sent:
+  <ul style="margin:6px 0 0">{% for n, m in skipped %}<li>line {{ n }}: {{ m }}</li>{% endfor %}</ul></div>{% endif %}
   {% if errs %}<div class="note err">{{ errs|length }} row(s) rejected and will be skipped:
   <ul style="margin:6px 0 0">{% for n, m in errs %}<li>{{ n if n is string else "line " ~ n }}: {{ m }}</li>{% endfor %}</ul></div>{% endif %}
   {% if jobs and kind == 'inventory' %}
