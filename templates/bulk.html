@@ -39,9 +39,10 @@ button:disabled{opacity:.4;cursor:not-allowed}[hidden]{display:none!important}
     <div style="border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:12px">
       <h3 style="margin-bottom:4px">{{ j.label }}</h3>
       <p class="muted" style="margin:0">Term {{ j.json.term or 'default' }} · Start {{ (j.json.start_date or 'now')[:10] }}{% if j.json.reference_id %} · Reference {{ j.json.reference_id }}{% endif %}</p>
+      {% if not j.renews %}<p class="muted" style="margin:6px 0 0">Auto-renew is off for this subscription, so nothing is set for the next term.</p>{% endif %}
       <div class="tbl"><table><tr><th>Category</th><th>Product</th><th class="num">Buy now</th><th class="num">Next term: held now</th><th class="num">Next term after order</th></tr>
       {% for it in j.json.items_as_list %}{% set inf = info.get(it.product, ('', it.product)) %}
-      <tr><td>{{ inf[0] }}</td><td>{{ inf[1] }}<small class="muted" style="display:block">{{ it.product }}</small></td><td class="num"><b>{{ it.current_total }}</b></td><td class="num">{{ j.held.get(it.product, 0) }}</td><td class="num"><b>{{ it.future_total }}</b></td></tr>{% endfor %}
+      <tr><td>{{ inf[0] }}</td><td>{{ inf[1] }}<small class="muted" style="display:block">{{ it.product }}</small></td><td class="num"><b>{{ it.current_total }}</b></td>{% if j.renews %}<td class="num">{{ j.held.get(it.product, 0) }}</td><td class="num"><b>{{ it.future_total }}</b></td>{% else %}<td class="num muted">–</td><td class="num muted">–</td>{% endif %}</tr>{% endfor %}
       </table></div>
       {% if j.price %}<div class="price">
         <div><span class="muted">Cost this period</span><b>{{ j.price.now or '-' }}</b></div>

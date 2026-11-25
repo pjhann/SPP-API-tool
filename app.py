@@ -618,15 +618,21 @@ def run(jobs):
 
 
 def add_future_totals(jobs, errs):
-    """SPP needs future_total: the quantity held next term. It is a total, so add what is bought to what the
-    subscription already holds for next term; sending only the bought amount would shrink the subscription at renewal."""
+    """SPP needs future_total (quantity held next term) on auto-renewing subscriptions and rejects it on others.
+    It is a total, so add what is bought to what the subscription already holds for next term; sending only the
+    bought amount would shrink the subscription at renewal."""
     for j in list(jobs):
-        try:  # shortcut: one GET per order; fine for the form and normal CSVs, batch it if uploads get large
+        try:  # shortcut: two GETs per order; fine for the form and normal CSVs, batch them if uploads get large
+            r = spp.call("GET", j["path"].removesuffix("/inventory"))
+            r.raise_for_status()
+            j["renews"] = (r.json() or {}).get("autorenew") is not False  # shown on the preview; not sent
+            if not j["renews"]:
+                continue
             r = spp.call("GET", j["path"])
             r.raise_for_status()
             held = {leaf.get("product"): leaf.get("future_total") or 0 for leaf in leaves((r.json() or {}).get("items"))}
         except (requests.RequestException, ValueError, AttributeError) as e:
-            errs.append((j["label"], f"skipped, the current inventory could not be read: {e}"))
+            errs.append((j["label"], f"skipped, the subscription or its inventory could not be read: {e}"))
             jobs.remove(j)
             continue
         j["held"] = held  # shown on the preview; not sent
