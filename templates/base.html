@@ -68,7 +68,10 @@ code{background:var(--soft);padding:1px 6px;border-radius:6px;font-size:12px}
   <a class="nav {{ 'on' if kind_ == 'subscriptions' }}" href="{{ url_for('bulk_form', kind='subscriptions') }}">{{ icon('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/>') }}<span>New subscriptions</span></a>
   <a class="nav {{ 'on' if kind_ == 'inventory' }}" href="{{ url_for('bulk_form', kind='inventory') }}">{{ icon('<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>') }}<span>Add inventory</span></a>
   <div class="grow"></div>
+{% if is_admin %}
+  <a class="nav {{ 'on' if ep == 'users_page' }}" href="{{ url_for('users_page') }}">{{ icon('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/><path d="M17 3l2 2-2 2"/>') }}<span>Users</span></a>
   <a class="nav {{ 'on' if ep == 'settings' }}" href="{{ url_for('settings') }}">{{ icon('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.8 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.8-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.1 14H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.8 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.8H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>') }}<span>Settings</span></a>
+  {% endif %}
   <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf }}">
   <button class="nav">{{ icon('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>') }}<span>Log out</span></button></form>
 </nav>

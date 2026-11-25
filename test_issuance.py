@@ -145,6 +145,7 @@ def test_issuance_routes(monkeypatch, tmp_path):
     dl = c.get(r.location + "/download?status=Issued&customer=Bee")
     ws = openpyxl.load_workbook(io.BytesIO(dl.data))["Formulated data"]
     assert ws.max_row == 2 and ws["C2"].value == "Bee"
+    a.save_users({"u": {"hash": None, "role": "admin"}, "someone-else": {"hash": a.generate_password_hash("pw-someone-else-1"), "role": "user"}})
     with c.session_transaction() as s:
         s["user"] = "someone-else"
     assert "expired" in c.get(r.location).get_data(as_text=True) and c.get(r.location + "/download").status_code == 404

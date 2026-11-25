@@ -288,6 +288,46 @@ def test_subscription_recap_and_inventory_csv(monkeypatch, tmp_path):
     up = "\n".join(csv_text).replace("PUB_SSL_OV_WC,0", "PUB_SSL_OV_WC,2").encode()
     jobs, errs, skipped = a.parse_inv([dict(zip(csv_text[0].split(","), line.split(","))) for line in up.decode().splitlines()[1:]])
     assert not errs and len(skipped) == 4 and jobs[0]["json"]["items_as_list"] == [{"product": "PUB_SSL_OV_WC", "current_total": 2}]
+    a.save_users({"u": {"hash": None, "role": "admin"}, "other": {"hash": a.generate_password_hash("pw-other-1"), "role": "user"}})
     with c.session_transaction() as s:
         s["user"] = "other"
     assert c.get(f"/bulk/results/{token}/inventory.csv").status_code == 404
+
+
+def test_users_and_roles(monkeypatch, tmp_path):
+    monkeypatch.setattr(a, "SETTINGS_FILE", str(tmp_path / "settings.json"))
+    c = a.app.test_client()
+    with c.session_transaction() as s:
+        s["csrf"] = "t"
+    login = lambda u, p: c.post("/login", data={"csrf": "t", "user": u, "password": p})
+    post = lambda **d: c.post("/users", data={"csrf": "t", **d})
+    assert login("u", "wrong").status_code == 200 and login("nobody", "p").status_code == 200   # rejected
+    assert login("u", "p").status_code == 302                       # .env admin works before any user is saved
+    with c.session_transaction() as s:
+        s["csrf"] = "t"  # login starts a fresh session; a browser gets its new token with the next page
+    assert c.get("/users").status_code == 200 and c.get("/settings").status_code == 200
+    msg = lambda r: __import__("urllib.parse").parse.unquote_plus(r.headers.get("Location", "")) if r.status_code == 302 else f"HTTP {r.status_code}"
+    assert "at least 8" in msg(post(action="add", name="eve", password="short", role="user"))
+    assert "Username" in msg(post(action="add", name="bad name", password="long-enough", role="user"))
+    assert "added" in msg(post(action="add", name="eve", password="eve-pass-1", role="user"))
+    assert "already exists" in msg(post(action="add", name="eve", password="eve-pass-1", role="user"))
+    stored = json.loads((tmp_path / "users.json").read_text())
+    assert stored["eve"]["role"] == "user" and stored["eve"]["hash"] != "eve-pass-1" and stored["u"]["role"] == "admin"
+    assert oct((tmp_path / "users.json").stat().st_mode & 0o777) == "0o600"
+    assert "yourself or the last admin" in msg(post(action="delete", name="u"))
+    assert "at least one admin" in msg(post(action="update", name="u", role="user"))
+    c.post("/logout", data={"csrf": "t"})
+    with c.session_transaction() as s:
+        s["csrf"] = "t"
+    assert login("eve", "eve-pass-1").status_code == 302
+    with c.session_transaction() as s:
+        s["csrf"] = "t"  # login starts a fresh session; a browser gets its new token with the next page
+    assert c.get("/dashboard").status_code == 200                    # users use the tool
+    assert c.get("/settings").status_code == 403 and c.get("/users").status_code == 403
+    assert post(action="add", name="x", password="xxxxxxxx", role="admin").status_code == 403
+    page = c.get("/dashboard").get_data(as_text=True)
+    assert 'href="/settings"' not in page and 'href="/users"' not in page
+    a.save_users({**a.load_users(), "eve": {**a.load_users()["eve"], "role": "admin"}})
+    assert c.get("/settings").status_code == 200                     # role changes apply at once
+    users = a.load_users(); del users["eve"]; a.save_users(users)
+    assert c.get("/dashboard").status_code == 302                    # deleted account is logged out

@@ -8,6 +8,7 @@ import requests
 
 import issuance
 from flask import Flask, Response, abort, redirect, render_template, request, session, url_for
+from werkzeug.security import check_password_hash, generate_password_hash
 
 logging.basicConfig(level=logging.INFO)
 E = os.environ
@@ -50,13 +51,17 @@ def conf(k):
     return SETTINGS.get(k) or E.get(env, default)
 
 
-def save_settings(new):
-    os.makedirs(os.path.dirname(SETTINGS_FILE) or ".", exist_ok=True)
-    tmp = SETTINGS_FILE + ".tmp"
-    # 0600: the file can hold the API client secret
+def write_private_json(path, data):
+    """0600 (holds the API secret / password hashes) and atomic: a crash mid-write cannot leave a half file."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".tmp"
     with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-        json.dump(new, f)
-    os.replace(tmp, SETTINGS_FILE)  # atomic: a crash mid-write cannot leave a half file
+        json.dump(data, f)
+    os.replace(tmp, path)
+
+
+def save_settings(new):
+    write_private_json(SETTINGS_FILE, new)
     SETTINGS.clear()
     SETTINGS.update(new)
 TERMS = {"ONE_YEAR", "TWO_YEARS", "THREE_YEARS", "FOUR_YEARS", "FIVE_YEARS"}
@@ -165,13 +170,58 @@ def csrf_check():
 @app.context_processor
 def inject():
     session.setdefault("csrf", secrets.token_urlsafe(16))
-    return {"csrf": session["csrf"], "account": conf("account_id"), "max_subs": MAX_FORM_SUBS, "products": PRODUCTS, "groups": PRODUCT_GROUPS, "info": PRODUCT_INFO, "terms": sorted(TERMS), "plans": sorted(PLANS)}
+    return {"csrf": session["csrf"], "is_admin": role() == "admin", "account": conf("account_id"), "max_subs": MAX_FORM_SUBS, "products": PRODUCTS, "groups": PRODUCT_GROUPS, "info": PRODUCT_INFO, "terms": sorted(TERMS), "plans": sorted(PLANS)}
+
+
+# ---------- users ----------
+ROLES = ("admin", "user")
+USERNAME_RE = re.compile(r"[A-Za-z0-9._@-]{1,64}")
+MIN_PASSWORD = 8
+DUMMY_HASH = generate_password_hash(secrets.token_urlsafe(16))  # same work for unknown users: no name probing by timing
+
+
+def users_file():
+    return os.path.join(os.path.dirname(SETTINGS_FILE) or ".", "users.json")
+
+
+def load_users():
+    """{name: {"hash", "role"}}. Until an admin saves the first user, APP_USER/APP_PASSWORD from .env is the admin."""
+    try:
+        with open(users_file()) as f:
+            users = json.load(f)
+    except (OSError, ValueError):
+        users = {}
+    return users or {E["APP_USER"]: {"hash": None, "role": "admin"}}  # hash None: check against APP_PASSWORD
+
+
+def save_users(users):
+    write_private_json(users_file(), {n: {**u, "hash": u["hash"] or generate_password_hash(E["APP_PASSWORD"])}
+                                      for n, u in users.items()})
+
+
+def password_ok(u, pw):
+    return check_password_hash(u["hash"], pw) if u["hash"] else eq(pw, E["APP_PASSWORD"])
+
+
+def role():
+    return (load_users().get(session.get("user", "")) or {}).get("role")
 
 
 def login_required(f):
     @wraps(f)
     def w(*a, **k):
-        return f(*a, **k) if session.get("user") else redirect(url_for("login"))
+        if not role():  # not logged in, or the account was deleted since
+            session.pop("user", None)
+            return redirect(url_for("login"))
+        return f(*a, **k)
+    return w
+
+
+def admin_required(f):
+    @wraps(f)
+    @login_required
+    def w(*a, **k):
+        return f(*a, **k) if role() == "admin" else abort(403)
     return w
 
 
@@ -180,12 +230,62 @@ def login():
     err = None
     if request.method == "POST":
         # shortcut: no lockout, put nginx limit_req on /login or keep the app behind a VPN
-        if eq(request.form.get("user", ""), E["APP_USER"]) and eq(request.form.get("password", ""), E["APP_PASSWORD"]):
+        name, pw = request.form.get("user", ""), request.form.get("password", "")
+        u = load_users().get(name)
+        if u:
+            ok = password_ok(u, pw)
+        else:
+            check_password_hash(DUMMY_HASH, pw)  # unknown user: do the same work, so timing doesn't reveal valid names
+            ok = False
+        if ok:
             session.clear()
-            session["user"] = E["APP_USER"]
+            session["user"] = name
+            app.logger.info("login %s", name)
             return redirect(url_for("dashboard"))
         err = "Invalid login"
     return render_template("login.html", err=err)
+
+
+@app.get("/users")
+@admin_required
+def users_page():
+    return render_template("users.html", users=load_users(), me=session["user"], roles=ROLES, msg=request.args.get("msg"),
+                           min_pw=MIN_PASSWORD)
+
+
+@app.post("/users")
+@admin_required
+def users_change():
+    f, users, me = request.form, load_users(), session["user"]
+    action, name = f.get("action", ""), f.get("name", "").strip()
+    new_role, pw = f.get("role", "user"), f.get("password", "")
+    admins = [n for n, u in users.items() if u["role"] == "admin"]
+    if action == "add":
+        if not USERNAME_RE.fullmatch(name):
+            return redirect(url_for("users_page", msg="Username: 1-64 letters, digits, . _ @ or -"))
+        if name in users:
+            return redirect(url_for("users_page", msg=f"User {name} already exists."))
+        if len(pw) < MIN_PASSWORD or new_role not in ROLES:
+            return redirect(url_for("users_page", msg=f"Password must be at least {MIN_PASSWORD} characters."))
+        users[name] = {"hash": generate_password_hash(pw), "role": new_role}
+    elif name not in users:
+        abort(404)
+    elif action == "delete":
+        if name == me or (users[name]["role"] == "admin" and len(admins) == 1):
+            return redirect(url_for("users_page", msg="You can't delete yourself or the last admin."))
+        del users[name]
+    elif action == "update":
+        if new_role not in ROLES or (pw and len(pw) < MIN_PASSWORD):
+            return redirect(url_for("users_page", msg=f"Password must be at least {MIN_PASSWORD} characters."))
+        if new_role != "admin" and users[name]["role"] == "admin" and len(admins) == 1:
+            return redirect(url_for("users_page", msg="There must be at least one admin."))
+        users[name] = {"hash": generate_password_hash(pw) if pw else users[name]["hash"], "role": new_role}
+    else:
+        abort(400)
+    save_users(users)
+    app.logger.info("user %s %s by %s (role %s%s)", action, name, me, users.get(name, {}).get("role", "-"),
+                    ", password set" if pw and action != "delete" else "")
+    return redirect(url_for("users_page", msg=f"User {name}: {'added' if action == 'add' else action + 'd'}."))
 
 
 @app.post("/logout")
@@ -285,7 +385,7 @@ def customers_csv():
 
 # ---------- settings ----------
 @app.route("/settings", methods=["GET", "POST"])
-@login_required
+@admin_required
 def settings():
     msg, ok, f = None, None, request.form
     fields = [k for k in CONF if k != "client_secret"]
@@ -381,7 +481,7 @@ def load_prices(cfg, term=PRICE_TERM):
 
 
 @app.post("/settings/pricing")
-@login_required
+@admin_required
 def settings_pricing():
     f = request.form
     special = [{"name": n.strip(), "list": l.strip()} for n, l in zip(f.getlist("special_name"), f.getlist("special_list"))
