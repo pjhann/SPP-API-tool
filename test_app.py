@@ -26,7 +26,7 @@ def test_subs_parse():
 
 
 def test_inventory_groups_and_encodes():
-    jobs, errs = a.parse_inv([
+    jobs, errs, skipped = a.parse_inv([
         {"customer_id": "7", "subscription_id": "s/1", "product": "PUB_SSL_DV_SDC", "quantity": "5", "term": "ONE_YEAR"},
         {"customer_id": "7", "subscription_id": "s/1", "product": "pub_ssl_ev_mdc", "quantity": "2", "term": "ONE_YEAR",
          "start_date": "2027-01-01"},
@@ -34,7 +34,7 @@ def test_inventory_groups_and_encodes():
         {"customer_id": "7", "subscription_id": "s/1", "product": "PRIV_SSL", "quantity": "0"},
         {"customer_id": "7", "subscription_id": "s/1", "product": "PRIV_SSL", "quantity": "1", "colour": "x"},
     ])
-    assert [n for n, _ in errs] == [4, 5, 6] and len(jobs) == 2
+    assert [n for n, _ in errs] == [4, 6] and [n for n, _ in skipped] == [5] and len(jobs) == 2  # qty 0: skipped, not an error
     assert jobs[0]["json"] == {"items_as_list": [{"product": "PUB_SSL_DV_SDC", "current_total": 5}], "term": "ONE_YEAR"}
     assert jobs[1]["json"]["start_date"] == "2027-01-01T00:00:00Z"
     assert "s%2F1" in jobs[0]["path"]
@@ -68,7 +68,7 @@ def test_report(monkeypatch):
 
 
 class FakeResp:
-    status_code, text = 201, "{}"
+    status_code, text, headers = 201, "{}", {"Location": "https://x/api/v1/partner/1/customers/7/servicesubscriptions/new-1"}
 
 
 def test_flow_runs_once(monkeypatch):
@@ -224,7 +224,7 @@ def test_dates_from_excel_csv():
     assert a.dt("11/25/2026T00:00:00Z") is None and a.dt("25/11/2026") is None and a.dt("soon") is None
     jobs, errs = a.parse_subs([{"customer_id": "7", "start_date": "11/25/2026"}, {"customer_id": "8", "start_date": "31/12/2026"}])
     assert jobs[0]["json"]["start_date"] == z and [n for n, _ in errs] == [3]
-    jobs, errs = a.parse_inv([{"customer_id": "7", "subscription_id": "9", "product": "PRIV_SSL", "quantity": "1", "start_date": "11/25/2026"},
+    jobs, errs, _ = a.parse_inv([{"customer_id": "7", "subscription_id": "9", "product": "PRIV_SSL", "quantity": "1", "start_date": "11/25/2026"},
                               {"customer_id": "7", "subscription_id": "9", "product": "PRIV_CS", "quantity": "1", "start_date": "2026-11-25"}])
     assert not errs and len(jobs) == 1 and jobs[0]["json"]["start_date"] == z  # same day in two formats: one order
 
@@ -269,3 +269,25 @@ def test_customer_names_and_customers_page(monkeypatch):
     page = c.get("/customers").get_data(as_text=True)
     assert "Acme Oy" in page and "LIMITED" in page and "Subscription sub-1" in page and "Auto-renew off" in page
     assert "OV SSL" in page and "2025-01-01" not in page  # created/modified no longer shown
+
+
+def test_subscription_recap_and_inventory_csv(monkeypatch, tmp_path):
+    monkeypatch.setattr(a, "SETTINGS_FILE", str(tmp_path / "settings.json"))
+    monkeypatch.setattr(a.spp, "call", lambda m, p, **kw: FakeResp())
+    c = a.app.test_client()
+    with c.session_transaction() as s:
+        s["user"], s["csrf"] = "u", "t"
+    page = c.post("/bulk/subscriptions/preview", data={"csrf": "t", "customer_id": "7", "plan": "ENTERPRISE_CLM_STD"}).get_data(as_text=True)
+    token = page.split('name="token" value="')[1].split('"')[0]
+    page = c.post("/bulk/run", data={"csrf": "t", "token": token}).get_data(as_text=True)
+    assert "Subscriptions created" in page and "new-1" in page and "ENTERPRISE_CLM_STD" in page
+    csv_text = c.get(f"/bulk/results/{token}/inventory.csv").get_data(as_text=True).splitlines()
+    assert csv_text[0] == "customer_id,subscription_id,product,quantity"
+    assert csv_text[1:] == [f"7,new-1,{p},0" for p in a.INVENTORY_TEMPLATE_PRODUCTS]
+    # the template goes straight back in: rows left at 0 are a yellow note, not an error, and nothing is sent
+    up = "\n".join(csv_text).replace("PUB_SSL_OV_WC,0", "PUB_SSL_OV_WC,2").encode()
+    jobs, errs, skipped = a.parse_inv([dict(zip(csv_text[0].split(","), line.split(","))) for line in up.decode().splitlines()[1:]])
+    assert not errs and len(skipped) == 4 and jobs[0]["json"]["items_as_list"] == [{"product": "PUB_SSL_OV_WC", "current_total": 2}]
+    with c.session_transaction() as s:
+        s["user"] = "other"
+    assert c.get(f"/bulk/results/{token}/inventory.csv").status_code == 404
