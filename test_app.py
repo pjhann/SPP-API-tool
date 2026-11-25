@@ -200,3 +200,15 @@ def test_ssl_override_only_for_api_calls(monkeypatch):
     a.SPP().call("GET", "/customers")
     a.SPP({"insecure": ""}).call("GET", "/customers")  # unticked in the form beats the saved value when testing
     assert seen == [("token", True), ("api", False), ("token", True), ("api", True)]
+
+
+def test_dates_from_excel_csv():
+    z = "2026-11-25T00:00:00Z"
+    assert a.dt("2026-11-25") == a.dt("11/25/2026") == a.dt("25.11.2026") == a.dt("11/25/2026 0:00") == z
+    assert a.dt("2026-11-25T10:00:00Z") == "2026-11-25T10:00:00Z"
+    assert a.dt("11/25/2026T00:00:00Z") is None and a.dt("25/11/2026") is None and a.dt("soon") is None
+    jobs, errs = a.parse_subs([{"customer_id": "7", "start_date": "11/25/2026"}, {"customer_id": "8", "start_date": "31/12/2026"}])
+    assert jobs[0]["json"]["start_date"] == z and [n for n, _ in errs] == [3]
+    jobs, errs = a.parse_inv([{"customer_id": "7", "subscription_id": "9", "product": "PRIV_SSL", "quantity": "1", "start_date": "11/25/2026"},
+                              {"customer_id": "7", "subscription_id": "9", "product": "PRIV_CS", "quantity": "1", "start_date": "2026-11-25"}])
+    assert not errs and len(jobs) == 1 and jobs[0]["json"]["start_date"] == z  # same day in two formats: one order

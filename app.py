@@ -1,5 +1,6 @@
 """SPP bulk tool: browse customers, bulk-add subscriptions and inventory from CSV."""
 import csv, hmac, io, json, logging, os, re, secrets, time
+from datetime import datetime
 from functools import wraps
 from urllib.parse import quote
 
@@ -525,8 +526,21 @@ def job(label, path, body):
     return {"label": label, "method": "POST", "path": path, "json": body}
 
 
-def dt(v):  # API wants date-time; accept a plain date from CSV or <input type=date>
-    return v + "T00:00:00Z" if len(v) == 10 else v
+def dt(v):
+    """The API wants an ISO date-time. Accept that, or a date as 2026-11-25, 11/25/2026 (Excel, US) or 25.11.2026
+    (Excel, Finnish); a time after the date is ignored. Returns None when the value is not a date."""
+    v = v.strip()
+    if "T" in v:
+        try:
+            return v if datetime.fromisoformat(v) else None
+        except ValueError:
+            return None
+    for f in ("%Y-%m-%d", "%m/%d/%Y", "%d.%m.%Y"):
+        try:
+            return datetime.strptime(v.split(" ")[0], f).strftime("%Y-%m-%dT00:00:00Z")
+        except ValueError:
+            pass
+    return None
 
 
 def parse_subs(rows):
@@ -542,6 +556,8 @@ def parse_subs(rows):
             errs.append((n, f"bad term {sr['term']}"))
         elif sr.get("plan", next(iter(PLANS))) not in PLANS:
             errs.append((n, f"bad plan {sr['plan']}"))
+        elif "start_date" in sr and not dt(sr["start_date"]):
+            errs.append((n, f"bad start_date {sr['start_date']}, use e.g. 2026-11-25"))
         else:
             if "autorenew" in sr:
                 sr["autorenew"] = sr["autorenew"].lower() in ("true", "1", "yes")
@@ -569,16 +585,19 @@ def parse_inv(rows):
             errs.append((n, f"unknown column(s): {', '.join(sorted(extra))}"))
         elif meta[0] and meta[0] not in TERMS:
             errs.append((n, f"bad term {meta[0]}"))
+        elif meta[1] and not dt(meta[1]):
+            errs.append((n, f"bad start_date {meta[1]}, use e.g. 2026-11-25"))
         elif prod not in PRODUCTS:
             errs.append((n, f"bad product {prod or '(empty)'}"))
         elif not qty.isdigit() or int(qty) < 1:
             errs.append((n, f"quantity must be a whole number above 0, got {qty or '(empty)'}"))
         else:
+            meta = (meta[0], dt(meta[1]) if meta[1] else "", meta[2])  # same date in any format -> one order
             groups.setdefault((cid, sid, meta), []).append({"product": prod, "current_total": int(qty)})
     jobs = []
     for (cid, sid, (term, start, ref)), items in groups.items():
         body = {"items_as_list": items}
-        body.update({k: v for k, v in (("term", term), ("start_date", dt(start)), ("reference_id", ref)) if v})
+        body.update({k: v for k, v in (("term", term), ("start_date", start), ("reference_id", ref)) if v})
         jobs.append(job(f"customer {cid} / subscription {sid} ({len(items)} items)",
                         f"/customers/{quote(cid, safe='')}/servicesubscriptions/{quote(sid, safe='')}/inventory", body))
     return jobs, errs
