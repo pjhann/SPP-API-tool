@@ -26,28 +26,7 @@
   <summary><span class="hide-sm cid">{{ c.id }}</span><b style="font-weight:500">{{ c.name }}</b>
     <span class="hide-sm">{% if c.license_enforcement %}<span class="pill">{{ c.license_enforcement }}</span>{% endif %}</span></summary>
   <div style="padding:4px 4px 10px">
-  {% set subs = [] %}
-  {% for s in c.services or [] %}{% for sub in s.service_subscriptions or [] %}{% set _ = subs.append((s, sub)) %}{% endfor %}{% endfor %}
-  {% if not subs %}<p class="muted" style="margin:4px 10px 12px">No subscriptions.</p>{% endif %}
-  {% for s, sub in subs %}
-    <div class="sub-box">
-      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
-        <b style="font-weight:600">Subscription {{ sub.id }}</b>
-        {% if sub.state %}<span class="pill {{ 'ok' if sub.state == 'ACTIVE' else 'warn' if sub.state == 'SUSPENDED' else 'err' }}">{{ sub.state }}</span>{% endif %}
-      </div>
-      <p class="muted" style="margin:6px 0 10px;font-size:13px">
-        {{ (sub.current_plan or {}).plan or '' }}{% if sub.term %} · {{ sub.term }}{% endif %}
-        {% if sub.start_date %} · {{ sub.start_date[:10] }} → {{ (sub.end_date or '')[:10] }}{% endif %}
-        · Auto-renew {{ 'on' if sub.autorenew else 'off' }}
-        {% if s.scm_uri %} · <span style="word-break:break-all">{{ s.scm_uri }}</span>{% endif %}</p>
-      {% if sub.items_as_list %}
-      <div class="tbl"><table><tr><th>Product</th><th style="text-align:right">This term</th><th style="text-align:right">Next term</th></tr>
-      {% for it in sub.items_as_list %}<tr><td>{{ it.friendly_name or it.product }}<small class="muted" style="display:block">{{ it.product }}</small></td>
-        <td style="text-align:right">{{ it.current_total if it.current_total is not none }}</td><td style="text-align:right">{{ it.future_total if it.future_total is not none }}</td></tr>{% endfor %}
-      </table></div>
-      {% else %}<p class="muted" style="margin:0">No inventory.</p>{% endif %}
-    </div>
-  {% endfor %}
+  <div data-subs="{{ url_for('customer_subscriptions', cid=c.id) }}"><p class="muted" style="margin:4px 10px 12px">Loading subscriptions…</p></div>
   </div>
 </details>
 {% endfor %}
@@ -56,4 +35,17 @@
 <span class="muted">Page {{ p.page }}</span>
 {% if rows %}<a class="btn" href="{{ url_for('customers', page=p.page+1, size=p.size, filter=request.args.get('filter')) }}">Next &rarr;</a>{% endif %}</p>
 </div>
+<script>
+// Subscriptions with inventory need their own SPP call per customer, so load them when a row is opened.
+document.querySelectorAll('details.crow').forEach(function (d) {
+  d.addEventListener('toggle', function () {
+    var box = d.querySelector('[data-subs]');
+    if (!d.open || box.dataset.loaded) return;
+    box.dataset.loaded = '1';
+    fetch(box.dataset.subs).then(function (r) { return r.text(); })
+      .then(function (html) { box.innerHTML = html; })
+      .catch(function () { box.innerHTML = '<p class="err" style="margin:4px 10px 12px">Could not load subscriptions.</p>'; delete box.dataset.loaded; });
+  });
+});
+</script>
 {% endblock %}

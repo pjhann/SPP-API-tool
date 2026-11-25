@@ -250,16 +250,23 @@ def test_orders_are_logged_with_customer_name(monkeypatch, tmp_path):
 def test_customer_names_and_customers_page(monkeypatch):
     monkeypatch.undo()  # drop the autouse stub; this test uses the real lookup
     cust = [{"id": 7, "name": "Acme Oy", "license_enforcement": "LIMITED", "created": "2025-01-01T00:00:00Z",
-             "services": [{"scm_uri": "https://cert-manager.com/customer/acme", "service_subscriptions": [
-                 {"id": "sub-1", "state": "ACTIVE", "term": "ONE_YEAR", "autorenew": False,
-                  "items_as_list": [{"product": "PUB_SSL_OV_SDC", "friendly_name": "OV SSL", "current_total": 5, "future_total": 0}]}]}]}]
+             "services": [{"service_subscriptions": [{"id": "sub-1", "state": "ACTIVE", "autorenew": False}]}]}]  # summary only
+    subs = [{"id": "sub-1", "state": "ACTIVE", "term": "ONE_YEAR", "autorenew": True, "current_plan": {"plan": "ENTERPRISE_CLM_STD"},
+             "details": {"scm_uri": "https://cert-manager.com/customer/acme"},
+             "items": {"children": [{"friendly_name": "Public Certificates", "level": "FAMILY", "children": [
+                 {"product": "PUB_SSL_OV_SDC", "friendly_name": "OV SSL", "current_total": 5, "future_total": 5, "level": "PRODUCT"}]},
+                 {"friendly_name": "Empty family", "level": "FAMILY", "children": []}]}}]
 
     class R:
         ok, status_code, text = True, 200, ""
+        def __init__(self, body): self.body = body
         def raise_for_status(self): pass
-        def json(self): return cust if self.page == 0 else []
+        def json(self): return self.body
     def call(m, p, params=None, **kw):
-        r = R(); r.page = (params or {}).get("page", 0); return r
+        if p == "/customers":
+            return R(cust if (params or {}).get("page", 0) == 0 else [])
+        assert p == "/customers/7/servicesubscriptions"
+        return R(subs)
     monkeypatch.setattr(a, "CUSTOMERS", {"t": 0, "names": {}})
     monkeypatch.setattr(a.spp, "call", call)
     c = a.app.test_client()
@@ -267,8 +274,11 @@ def test_customer_names_and_customers_page(monkeypatch):
         s["user"] = "u"
     assert c.get("/customers/names.json").get_json() == [{"id": "7", "name": "Acme Oy"}]
     page = c.get("/customers").get_data(as_text=True)
-    assert "Acme Oy" in page and "LIMITED" in page and "Subscription sub-1" in page and "Auto-renew off" in page
-    assert "OV SSL" in page and "2025-01-01" not in page  # created/modified no longer shown
+    assert "Acme Oy" in page and "LIMITED" in page and 'data-subs="/customers/7/subscriptions"' in page
+    assert "2025-01-01" not in page  # created/modified no longer shown
+    part = c.get("/customers/7/subscriptions").get_data(as_text=True)
+    assert "Subscription sub-1" in part and "ENTERPRISE_CLM_STD" in part and "Auto-renew on" in part and "acme" in part
+    assert "OV SSL" in part and "Empty family" not in part and "No inventory" not in part  # inventory read from the tree
 
 
 def test_subscription_recap_and_inventory_csv(monkeypatch, tmp_path):
