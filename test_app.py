@@ -112,8 +112,9 @@ def test_inventory_preview_shows_price(monkeypatch):
         def raise_for_status(self): pass
         def json(self): return self.body
     price = R({"current_period": {"amount": "120.50", "currency": "EUR"}, "future_period": {"amount": "300.00", "currency": "EUR"}})
-    resp = {"GET": R(held), "POST": price}
-    monkeypatch.setattr(a.spp, "call", lambda m, p, **kw: calls.append((m, p, kw.get("json"))) or resp[m])
+    resp = {"SUB": R({"autorenew": True}), "GET": R(held), "POST": price}
+    key = lambda m, p: "SUB" if m == "GET" and not p.endswith("/inventory") else m
+    monkeypatch.setattr(a.spp, "call", lambda m, p, **kw: calls.append((m, p, kw.get("json"))) or resp[key(m, p)])
     c = a.app.test_client()
     with c.session_transaction() as s:
         s["user"], s["csrf"] = "u", "t"
@@ -121,9 +122,10 @@ def test_inventory_preview_shows_price(monkeypatch):
     page = c.post("/bulk/inventory/preview", data=form).get_data(as_text=True)
     sent = [{"product": "PUB_SSL_OV_WC", "current_total": 3, "future_total": 11},   # 8 held next term + 3 bought
             {"product": "PRIV_SSL_WC", "current_total": 2, "future_total": 2}]       # not held yet
-    assert [(m, p) for m, p, _ in calls] == [("GET", "/customers/7/servicesubscriptions/9/inventory"),
+    assert [(m, p) for m, p, _ in calls] == [("GET", "/customers/7/servicesubscriptions/9"),
+                                            ("GET", "/customers/7/servicesubscriptions/9/inventory"),
                                             ("POST", "/customers/7/servicesubscriptions/9/preview")]  # no order placed
-    assert calls[1][2]["items_as_list"] == sent
+    assert calls[2][2]["items_as_list"] == sent
     assert "OV wildcard" in page and "120.50 EUR" in page and "300.00 EUR" in page and "Confirm and submit" in page
     token = page.split('name="token" value="')[1].split('"')[0]
     assert a.STORE[token]["jobs"][0]["json"]["items_as_list"] == sent  # the confirmed order sends the same totals
@@ -136,7 +138,11 @@ def test_inventory_preview_shows_price(monkeypatch):
     assert "Price not available" in page and "Confirm and submit" in page  # failed price still previews
     resp["GET"] = Down({})
     page = c.post("/bulk/inventory/preview", data=form).get_data(as_text=True)
-    assert "current inventory could not be read" in page and "Confirm and submit" not in page  # never guess the total
+    assert "could not be read" in page and "Confirm and submit" not in page  # never guess the total
+    resp["SUB"], calls[:] = R({"autorenew": False}), []  # SPP rejects future_total when the subscription doesn't renew
+    page = c.post("/bulk/inventory/preview", data=form).get_data(as_text=True)
+    assert [m for m, _, _ in calls] == ["GET", "POST"] and "Auto-renew is off" in page and "Confirm and submit" in page
+    assert calls[1][2]["items_as_list"] == [{"product": "PUB_SSL_OV_WC", "current_total": 3}, {"product": "PRIV_SSL_WC", "current_total": 2}]
     assert "Enter a quantity" in c.post("/bulk/inventory/preview", data={**form, "qty_PUB_SSL_OV_WC": "", "qty_PRIV_SSL_WC": ""}).get_data(as_text=True)
 
 
