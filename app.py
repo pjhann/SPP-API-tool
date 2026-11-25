@@ -618,7 +618,7 @@ def run(jobs):
 
 
 def add_future_totals(jobs, errs):
-    """SPP needs future_total (quantity held next term) on auto-renewing subscriptions and rejects it on others.
+    """SPP always needs future_total (quantity held next term); without auto-renew it must be 0.
     It is a total, so add what is bought to what the subscription already holds for next term; sending only the
     bought amount would shrink the subscription at renewal."""
     for j in list(jobs):
@@ -627,6 +627,8 @@ def add_future_totals(jobs, errs):
             r.raise_for_status()
             j["renews"] = (r.json() or {}).get("autorenew") is not False  # shown on the preview; not sent
             if not j["renews"]:
+                for it in j["json"]["items_as_list"]:
+                    it["future_total"] = 0
                 continue
             r = spp.call("GET", j["path"])
             r.raise_for_status()

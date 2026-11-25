@@ -139,10 +139,11 @@ def test_inventory_preview_shows_price(monkeypatch):
     resp["GET"] = Down({})
     page = c.post("/bulk/inventory/preview", data=form).get_data(as_text=True)
     assert "could not be read" in page and "Confirm and submit" not in page  # never guess the total
-    resp["SUB"], calls[:] = R({"autorenew": False}), []  # SPP rejects future_total when the subscription doesn't renew
+    resp["SUB"], calls[:] = R({"autorenew": False}), []  # no auto-renew: SPP wants future_total, and it must be 0
     page = c.post("/bulk/inventory/preview", data=form).get_data(as_text=True)
     assert [m for m, _, _ in calls] == ["GET", "POST"] and "Auto-renew is off" in page and "Confirm and submit" in page
-    assert calls[1][2]["items_as_list"] == [{"product": "PUB_SSL_OV_WC", "current_total": 3}, {"product": "PRIV_SSL_WC", "current_total": 2}]
+    assert calls[1][2]["items_as_list"] == [{"product": "PUB_SSL_OV_WC", "current_total": 3, "future_total": 0},
+                                          {"product": "PRIV_SSL_WC", "current_total": 2, "future_total": 0}]
     assert "Enter a quantity" in c.post("/bulk/inventory/preview", data={**form, "qty_PUB_SSL_OV_WC": "", "qty_PRIV_SSL_WC": ""}).get_data(as_text=True)
 
 
