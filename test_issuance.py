@@ -142,13 +142,23 @@ def test_issuance_routes(monkeypatch, tmp_path):
     assert "Old" in page and "Acme" not in page
     page = c.get(r.location + "?status=&year=2026").get_data(as_text=True)
     assert "Acme" in page and "Bee" in page and "Old" not in page              # whole year, all its months
-    dl = c.get(r.location + "/download?status=Issued&customer=Bee")
+    dl = c.get("/issuance/download?status=Issued&customer=Bee")
     ws = openpyxl.load_workbook(io.BytesIO(dl.data))["Formulated data"]
     assert ws.max_row == 2 and ws["C2"].value == "Bee"
     a.save_users({"u": {"hash": None, "role": "admin"}, "someone-else": {"hash": a.generate_password_hash("pw-someone-else-1"), "role": "user"}})
     with c.session_transaction() as s:
         s["user"] = "someone-else"
-    assert "expired" in c.get(r.location).get_data(as_text=True) and c.get(r.location + "/download").status_code == 404
+    assert "Bee" in c.get("/issuance").get_data(as_text=True)    # saved data is shared: other users see it too
+    a.ISSUANCE.update(mtime=None, data=None)                        # as after a restart: read back from disk
+    page = c.get("/dashboard").get_data(as_text=True)
+    assert "Certificates issued per month" in page and "3 in the last 12 months" in page  # Jul 2025 - Jun 2026
+    assert "Jul 2025 0" in page and "Jan 2025" not in page          # the 2025-01 certificate is outside the 12 months
+    assert "May 2026 1" in page and "Jun 2026 2" in page            # issue month, any status
+    page = c.get("/dashboard?ic=Bee").get_data(as_text=True)
+    assert "1 in the last 12 months" in page and "Jun 2026 1" in page and "May 2026 0" in page
+    assert c.post("/issuance/purge", data={"csrf": "t"}).status_code == 302
+    assert "Issuance data deleted" in c.get("/issuance?msg=Issuance+data+deleted.").get_data(as_text=True)
+    assert "No issuance data yet" in c.get("/dashboard").get_data(as_text=True) and c.get("/issuance/download").status_code == 404
     with c.session_transaction() as s:
         s["user"] = "u"
     assert "Choose the issuance export" in c.post("/issuance", data={"csrf": "t", "file": (io.BytesIO(b"x"), "a.csv")}).get_data(as_text=True)
