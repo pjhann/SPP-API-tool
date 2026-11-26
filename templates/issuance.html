@@ -18,8 +18,9 @@
   <h1>Issuance report</h1>
   <p class="muted">Upload the issuance export from Sectigo (.xlsx). The report prices every certificate with the
   SPP price lists chosen under <a href="{{ url_for('settings') }}">Settings → Issuance report pricing</a> ({{ 'ONE_YEAR' }} prices).</p>
+  {% if msg %}<div class="note" role="status">{{ msg }}</div>{% endif %}
   {% if error %}<div class="note err">{{ error }}</div>{% endif %}
-  <form method="post" enctype="multipart/form-data">
+  <form method="post" action="{{ url_for('issuance_upload') }}" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="file" name="file" accept=".xlsx" required aria-label="Issuance export (.xlsx)"> <button class="dark">Build report</button>
   </form>
@@ -30,10 +31,19 @@
 {% else %}
 <div class="card">
   <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
-    <div><h1 style="margin-bottom:4px">Issuance report</h1><p class="muted" style="margin:0">{{ rep.name }} · {{ rep.rows|length }} rows</p></div>
-    <span><a class="btn" href="{{ url_for('issuance_upload') }}">New upload</a>
-    <a class="btn dark" href="{{ url_for('issuance_download', token=token, **a) }}">Download Excel</a></span>
+    <div><h1 style="margin-bottom:4px">Issuance report</h1><p class="muted" style="margin:0">{{ rep.name }} · {{ rep.rows|length }} rows
+      · uploaded {{ rep.uploaded[:16]|replace('T', ' ') }} UTC by {{ rep.by }} · prices as of the upload</p></div>
+    <span style="display:flex;gap:6px;flex-wrap:wrap">
+      <a class="btn dark" href="{{ url_for('issuance_download', **a) }}">Download Excel</a>
+      <form method="post" action="{{ url_for('issuance_purge') }}" style="margin:0"
+            onsubmit="return confirm('Delete the saved issuance data? The report and the dashboard widget will be empty until a new upload.')">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button>Delete data</button></form></span>
   </div>
+  <details style="margin-top:10px"><summary class="muted" style="cursor:pointer">Replace data with a new upload</summary>
+    <form method="post" action="{{ url_for('issuance_upload') }}" enctype="multipart/form-data" style="margin-top:10px">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="file" name="file" accept=".xlsx" required aria-label="New issuance export (.xlsx)"> <button class="dark">Replace data</button>
+    </form></details>
   {% for w in rep.warn %}<div class="note err" style="margin-top:12px">{{ w }}</div>{% endfor %}
   <form method="get" class="filters" style="margin-top:16px">
     <label>Status<select name="status"><option value="" {{ 'selected' if not status }}>All</option>
@@ -52,7 +62,7 @@
     <button class="dark" style="margin-bottom:12px">Apply</button>
   </form>
   {% if a.customer %}<p style="margin:0"><span class="pill">Customer: {{ a.customer }}</span>
-    <a href="{{ url_for('issuance_report', token=token, **(a|dict_without('customer'))) }}">Show all customers</a></p>{% endif %}
+    <a href="{{ url_for('issuance_report', **(a|dict_without('customer'))) }}">Show all customers</a></p>{% endif %}
 </div>
 
 <div class="row">
@@ -82,7 +92,7 @@
       <td class="num">{{ r.san_count }}</td>
       <td class="num">{% if r[key] is number %}{{ r[key]|money }}{% else %}<span class="pill err">{{ r[key] }}</span>{% endif %}</td></tr>{% endfor %}{% endfor %}
     </table></div>
-    {% else %}<p style="margin:0 0 14px"><a href="{{ url_for('issuance_report', token=token, customer=c.customer, **(a|dict_without('customer'))) }}">Show {{ c.count }} certificate{{ 's' if c.count != 1 }}</a></p>{% endif %}
+    {% else %}<p style="margin:0 0 14px"><a href="{{ url_for('issuance_report', customer=c.customer, **(a|dict_without('customer'))) }}">Show {{ c.count }} certificate{{ 's' if c.count != 1 }}</a></p>{% endif %}
   </details>
   {% else %}<p class="muted">No certificates match these filters.</p>{% endfor %}
 </div>

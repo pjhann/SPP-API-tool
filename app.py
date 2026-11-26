@@ -56,7 +56,7 @@ def write_private_json(path, data):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     tmp = path + ".tmp"
     with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-        json.dump(data, f)
+        json.dump(data, f, default=str)  # dates are stored as "YYYY-MM-DD HH:MM:SS"
     os.replace(tmp, path)
 
 
@@ -146,12 +146,12 @@ class SPP:
 
 
 spp = SPP()
-STORE, RESULTS, REPORTS = {}, {}, {}  # shortcut: in-memory, so run gunicorn with 1 worker; use Redis/DB for more
+STORE, RESULTS = {}, {}  # shortcut: in-memory, so run gunicorn with 1 worker; use Redis/DB for more
 
 
 def prune():
     cutoff = time.time() - 3600
-    for d in (STORE, RESULTS, REPORTS):
+    for d in (STORE, RESULTS):
         for k in [k for k, v in d.items() if v["t"] < cutoff]:
             d.pop(k, None)
 
@@ -516,42 +516,41 @@ def report_filters(rows, a):
             and (not rs or str(r.get("reseller_name") or "") == rs) and (not cu or str(r.get("customer_name") or "") == cu)]
 
 
-@app.route("/issuance", methods=["GET", "POST"])
-@login_required
-def issuance_upload():
-    if request.method == "GET":
-        return render_template("issuance.html")
-    f = request.files.get("file")
-    if not f or not f.filename.lower().endswith(".xlsx"):
-        return render_template("issuance.html", error="Choose the issuance export as an .xlsx file.")
+ISSUANCE = {"mtime": None, "data": None}  # the saved upload, cached until the file changes
+DATE_FIELDS = ("issued", "expires", "revoked")
+
+
+def issuance_file():
+    return os.path.join(os.path.dirname(SETTINGS_FILE) or ".", "issuance.json")
+
+
+def issuance_data():
+    """The last uploaded issuance report, kept in data/issuance.json until it is replaced or purged; None if none."""
     try:
-        rows = issuance.read_xlsx(f.stream)
-        cfg = pricing()
-        table, cur, warn = load_prices(cfg)
-    except ValueError as e:
-        return render_template("issuance.html", error=str(e))
-    except requests.RequestException as e:
-        return render_template("issuance.html", error=f"Could not load price lists from SPP: {e}")
-    issuance.compute(rows, lambda name, code, group: table.get(group.lower(), {}).get(code),
-                     [s["name"] for s in cfg["special"]], cfg["own_account"])
-    prune()
-    token = secrets.token_urlsafe(16)
-    REPORTS[token] = {"user": session["user"], "rows": rows, "t": time.time(), "name": f.filename, "cur": cur, "warn": warn}
-    app.logger.info("issuance report %s by %s: %d rows", f.filename, session["user"], len(rows))
-    return redirect(url_for("issuance_report", token=token))
+        mtime = os.path.getmtime(issuance_file())
+    except OSError:
+        ISSUANCE.update(mtime=None, data=None)
+        return None
+    if ISSUANCE["mtime"] != mtime:
+        with open(issuance_file(), encoding="utf-8") as f:
+            data = json.load(f)
+        for r in data["rows"]:
+            for k in DATE_FIELDS:
+                if isinstance(r.get(k), str):
+                    try:
+                        r[k] = datetime.fromisoformat(r[k])
+                    except ValueError:
+                        pass
+        ISSUANCE.update(mtime=mtime, data=data)
+    return ISSUANCE["data"]
 
 
-def own_report(token):
-    rep = REPORTS.get(token)
-    return rep if rep and rep["user"] == session["user"] else None
-
-
-@app.get("/issuance/<token>")
+@app.get("/issuance")
 @login_required
-def issuance_report(token):
-    rep = own_report(token)
+def issuance_report():
+    rep = issuance_data()
     if not rep:
-        return render_template("issuance.html", error="That report has expired (reports are kept for an hour). Upload the file again.")
+        return render_template("issuance.html", msg=request.args.get("msg"))
     basis = request.args.get("basis") if request.args.get("basis") in ("profile", "sans") else "profile"
     rows = report_filters(rep["rows"], request.args)
     customers, key = issuance.summarize(rows, basis)
@@ -561,14 +560,47 @@ def issuance_report(token):
             "reseller": sorted({str(r.get("reseller_name")) for r in rep["rows"] if r.get("reseller_name")}, key=str.lower)}
     stats = {"count": len(rows), "total": sum(c["total"] for c in customers), "missing": sum(c["missing"] for c in customers),
              "dups": sum(r["wildcard_dup"] for r in rows)}
-    return render_template("issuance.html", rep=rep, token=token, customers=customers, key=key, basis=basis, opts=opts,
-                           stats=stats, a=request.args, status=request.args.get("status", "Issued"))
+    return render_template("issuance.html", rep=rep, customers=customers, key=key, basis=basis, opts=opts, stats=stats,
+                           a=request.args, status=request.args.get("status", "Issued"), msg=request.args.get("msg"))
 
 
-@app.get("/issuance/<token>/download")
+@app.post("/issuance")
 @login_required
-def issuance_download(token):
-    rep = own_report(token)
+def issuance_upload():
+    f = request.files.get("file")
+    if not f or not f.filename.lower().endswith(".xlsx"):
+        return render_template("issuance.html", rep=None, error="Choose the issuance export as an .xlsx file.")
+    try:
+        rows = issuance.read_xlsx(f.stream)
+        cfg = pricing()
+        table, cur, warn = load_prices(cfg)
+    except ValueError as e:
+        return render_template("issuance.html", rep=None, error=str(e))
+    except requests.RequestException as e:
+        return render_template("issuance.html", rep=None, error=f"Could not load price lists from SPP: {e}")
+    issuance.compute(rows, lambda name, code, group: table.get(group.lower(), {}).get(code),
+                     [s["name"] for s in cfg["special"]], cfg["own_account"])
+    write_private_json(issuance_file(), {"name": f.filename, "uploaded": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                         "by": session["user"], "cur": cur, "warn": warn, "rows": rows})
+    app.logger.info("issuance data replaced with %s by %s: %d rows", f.filename, session["user"], len(rows))
+    return redirect(url_for("issuance_report"))
+
+
+@app.post("/issuance/purge")
+@login_required
+def issuance_purge():
+    try:
+        os.remove(issuance_file())
+    except FileNotFoundError:
+        pass
+    app.logger.info("issuance data purged by %s", session["user"])
+    return redirect(url_for("issuance_report", msg="Issuance data deleted."))
+
+
+@app.get("/issuance/download")
+@login_required
+def issuance_download():
+    rep = issuance_data()
     if not rep:
         abort(404)
     buf = io.BytesIO()
@@ -576,6 +608,24 @@ def issuance_download(token):
     name = rep["name"].rsplit(".", 1)[0] + "_report.xlsx"
     return Response(buf.getvalue(), mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f"attachment; filename=\"{quote(name)}\""})
+
+
+def monthly_issued(rows, customer="", months=12):
+    """Certificates issued per month (any status: by issue date) for the last `months` months of the data."""
+    counts = {}
+    for r in rows:
+        m = issuance.month(r.get("issued"))
+        if m and (not customer or str(r.get("customer_name") or "") == customer):
+            counts[m] = counts.get(m, 0) + 1
+    last = max((issuance.month(r.get("issued")) for r in rows if r.get("issued")), default="")
+    if not last:
+        return []
+    y, mo = int(last[:4]), int(last[5:7])
+    keys = []
+    for _ in range(months):
+        keys.append(f"{y:04d}-{mo:02d}")
+        y, mo = (y - 1, 12) if mo == 1 else (y, mo - 1)
+    return [(k, counts.get(k, 0)) for k in reversed(keys)]
 
 
 @app.template_filter("dict_without")
@@ -650,7 +700,11 @@ def dashboard():
     rows, missing = build_report(uris) if uris else ([], [])
     if request.args.get("csv"):
         return csv_response(rows, REPORT_COLS, "report.csv")
-    return render_template("dashboard.html", rows=rows, cols=REPORT_COLS, missing=missing, uris=uris)
+    rep, ic = issuance_data(), request.args.get("ic", "")
+    monthly = monthly_issued(rep["rows"], ic) if rep else []
+    custs = sorted({str(r.get("customer_name")) for r in rep["rows"] if r.get("customer_name")}, key=str.lower) if rep else []
+    return render_template("dashboard.html", rows=rows, cols=REPORT_COLS, missing=missing, uris=uris,
+                           rep=rep, monthly=monthly, ic=ic, custs=custs)
 
 
 # ---------- bulk ----------

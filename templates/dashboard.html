@@ -1,4 +1,50 @@
 {% extends "base.html" %}{% block body %}
+<style>
+.mchart{display:grid;grid-template-columns:repeat({{ monthly|length or 1 }},minmax(0,1fr));gap:2px;align-items:end;height:200px;
+  border-bottom:1px solid var(--line);margin:28px 0 0;position:relative}
+.mbar{height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative;outline:none;cursor:default}
+.mbar i{display:block;width:min(70%,34px);background:#7c5ce6;border-radius:4px 4px 0 0;min-height:1px}
+.mbar:hover i,.mbar:focus i{background:#6544d9}
+.mbar .tip{position:absolute;bottom:calc(var(--h) + 8px);background:var(--ink);color:#fff;font-size:12px;padding:5px 8px;border-radius:8px;
+  white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .1s;z-index:2}
+.mbar:hover .tip,.mbar:focus .tip{opacity:1}
+.mbar .peak{position:absolute;bottom:calc(var(--h) + 4px);font-size:12px;font-weight:600;color:var(--ink)}
+.mbar:hover .peak,.mbar:focus .peak{opacity:0}
+.mlabels{display:grid;grid-template-columns:repeat({{ monthly|length or 1 }},minmax(0,1fr));gap:2px;font-size:11px;color:var(--muted);text-align:center;margin-top:6px}
+.mlabels b{display:block;font-weight:500;color:var(--ink)}
+</style>
+<div class="card">
+  <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-end">
+    <div><h2 style="margin-bottom:4px">Certificates issued per month</h2>
+    {% if rep %}<p class="muted" style="margin:0">{{ monthly|sum(attribute=1) }} in the last {{ monthly|length }} months · {{ ic or 'All customers' }}</p>{% endif %}</div>
+    {% if rep %}<form method="get" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin:0">
+      <label style="margin:0">Customer<input name="ic" list="ic-list" value="{{ ic }}" placeholder="All customers" style="min-width:260px"></label>
+      <datalist id="ic-list">{% for c in custs %}<option value="{{ c }}">{% endfor %}</datalist>
+      <button class="dark">Show</button>{% if ic %} <a class="btn" href="{{ url_for('dashboard') }}">All customers</a>{% endif %}
+    </form>{% endif %}
+  </div>
+  {% if not rep %}
+  <p class="muted" style="margin:14px 0 0">No issuance data yet. Upload the Sectigo export under <a href="{{ url_for('issuance_report') }}">Issuance report</a>; it stays saved until it is replaced or deleted.</p>
+  {% else %}
+  {% set mx = monthly|map(attribute=1)|max %}
+  {% set names = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'] %}
+  {% set peak_done = namespace(v=false) %}
+  <div class="mchart" role="img" aria-label="Certificates issued per month, {{ ic or 'all customers' }}: {% for m, c in monthly %}{{ names[m[5:7]|int - 1] }} {{ m[:4] }} {{ c }}{{ ', ' if not loop.last }}{% endfor %}">
+    {% for m, c in monthly %}{% set h = (c / mx * 100) if mx else 0 %}
+    <div class="mbar" tabindex="0" style="--h:{{ h }}%">
+      <span class="tip">{{ names[m[5:7]|int - 1] }} {{ m[:4] }}: {{ c }} certificate{{ 's' if c != 1 }}</span>
+      {% if c == mx and mx and not peak_done.v %}{% set peak_done.v = true %}<span class="peak">{{ c }}</span>{% endif %}
+      <i style="height:{{ h }}%"></i>
+    </div>{% endfor %}
+  </div>
+  <div class="mlabels" aria-hidden="true">{% for m, c in monthly %}<span><b>{{ names[m[5:7]|int - 1] }}</b>{{ m[:4] if loop.first or m[5:7] == '01' else '' }}</span>{% endfor %}</div>
+  <details style="margin-top:12px"><summary class="muted" style="cursor:pointer">Show as table</summary>
+    <div class="tbl"><table><tr><th>Month</th><th style="text-align:right">Certificates issued</th></tr>
+    {% for m, c in monthly|reverse %}<tr><td>{{ names[m[5:7]|int - 1] }} {{ m[:4] }}</td><td style="text-align:right">{{ c }}</td></tr>{% endfor %}</table></div>
+  </details>
+  <p class="muted" style="font-size:12px;margin:10px 0 0">From the saved issuance data ({{ rep.name }}), counted by issue date, whatever the certificate's status now.</p>
+  {% endif %}
+</div>
 <div class="card">
 <h1>Customer report</h1>
 {% if not account %}<div class="note err">No SPP account selected. Set one in <a href="{{ url_for('settings') }}">Settings</a>.</div>{% endif %}
