@@ -1,12 +1,13 @@
 {% extends "base.html" %}{% block body %}
 <div class="card">
 <h1>Users</h1>
-<p class="muted">Admins can manage users and change Settings. Users can log in and use the tool, but can't open Settings or this page.</p>
+<p class="muted">Admins can manage users and change Settings. Users can log in and use the tool, but can't open Settings or this page.
+A password you set here is temporary: the user has to choose their own at their next login.</p>
 {% if msg %}<div class="note {{ '' if msg.endswith('d.') else 'err' }}" role="status">{{ msg }}</div>{% endif %}
 <div class="tbl"><table><tr><th>Username</th><th>Role</th><th>New password</th><th></th></tr>
 {% for name, u in users|dictsort %}
 <tr>
-  <td><b style="font-weight:500">{{ name }}</b>{% if name == me %} <span class="pill">you</span>{% endif %}</td>
+  <td><b style="font-weight:500">{{ name }}</b>{% if name == me %} <span class="pill">you</span>{% endif %}{% if u.get('must_change', True) %} <span class="pill warn">must set password</span>{% endif %}</td>
   <td colspan="2">
     <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ name }}">

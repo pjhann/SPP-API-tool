@@ -13,7 +13,6 @@ from werkzeug.security import check_password_hash, generate_password_hash
 logging.basicConfig(level=logging.INFO)
 E = os.environ
 app = Flask(__name__)
-app.secret_key = E["SECRET_KEY"]
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=E.get("COOKIE_SECURE", "1") == "1",  # set COOKIE_SECURE=0 only for local http
@@ -32,6 +31,26 @@ CONF = {
     "insecure": ("SPP_INSECURE_API", ""),
 }
 SETTINGS_FILE = E.get("SETTINGS_FILE", "data/settings.json")
+
+
+def secret_key():
+    """SECRET_KEY from the environment, else a random key created once and kept in data/secret_key (0600).
+    It signs the login cookies, so it must never be in git."""
+    if E.get("SECRET_KEY"):
+        return E["SECRET_KEY"]
+    path = os.path.join(os.path.dirname(SETTINGS_FILE) or ".", "secret_key")
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except FileNotFoundError:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        key = secrets.token_hex(32)
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+            f.write(key)
+        return key
+
+
+app.secret_key = secret_key()
 ACCOUNT_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")  # it goes into the URL path
 
 
@@ -180,6 +199,10 @@ MIN_PASSWORD = 8
 DUMMY_HASH = generate_password_hash(secrets.token_urlsafe(16))  # same work for unknown users: no name probing by timing
 
 
+# First admin, only until the first password change; .env may set it, else admin/admin.
+BOOT_USER, BOOT_PASSWORD = E.get("APP_USER") or "admin", E.get("APP_PASSWORD") or "admin"
+
+
 def users_file():
     return os.path.join(os.path.dirname(SETTINGS_FILE) or ".", "users.json")
 
@@ -191,16 +214,21 @@ def load_users():
             users = json.load(f)
     except (OSError, ValueError):
         users = {}
-    return users or {E["APP_USER"]: {"hash": None, "role": "admin"}}  # hash None: check against APP_PASSWORD
+    return users or {BOOT_USER: {"hash": None, "role": "admin", "must_change": True}}  # hash None: check BOOT_PASSWORD
 
 
 def save_users(users):
-    write_private_json(users_file(), {n: {**u, "hash": u["hash"] or generate_password_hash(E["APP_PASSWORD"])}
+    write_private_json(users_file(), {n: {**u, "hash": u["hash"] or generate_password_hash(BOOT_PASSWORD)}
                                       for n, u in users.items()})
 
 
 def password_ok(u, pw):
-    return check_password_hash(u["hash"], pw) if u["hash"] else eq(pw, E["APP_PASSWORD"])
+    return check_password_hash(u["hash"], pw) if u["hash"] else eq(pw, BOOT_PASSWORD)
+
+
+def must_change(name):
+    """True until the account has set its own password. Accounts saved before this flag existed must change too."""
+    return (load_users().get(name) or {}).get("must_change", True)
 
 
 def role():
@@ -213,6 +241,8 @@ def login_required(f):
         if not role():  # not logged in, or the account was deleted since
             session.pop("user", None)
             return redirect(url_for("login"))
+        if must_change(session["user"]) and request.endpoint != "change_password":
+            return redirect(url_for("change_password"))
         return f(*a, **k)
     return w
 
@@ -267,7 +297,7 @@ def users_change():
             return redirect(url_for("users_page", msg=f"User {name} already exists."))
         if len(pw) < MIN_PASSWORD or new_role not in ROLES:
             return redirect(url_for("users_page", msg=f"Password must be at least {MIN_PASSWORD} characters."))
-        users[name] = {"hash": generate_password_hash(pw), "role": new_role}
+        users[name] = {"hash": generate_password_hash(pw), "role": new_role, "must_change": True}  # user sets their own
     elif name not in users:
         abort(404)
     elif action == "delete":
@@ -279,13 +309,36 @@ def users_change():
             return redirect(url_for("users_page", msg=f"Password must be at least {MIN_PASSWORD} characters."))
         if new_role != "admin" and users[name]["role"] == "admin" and len(admins) == 1:
             return redirect(url_for("users_page", msg="There must be at least one admin."))
-        users[name] = {"hash": generate_password_hash(pw) if pw else users[name]["hash"], "role": new_role}
+        users[name] = {**users[name], "role": new_role}
+        if pw:  # an admin-set password is temporary: the user changes it at next login
+            users[name].update(hash=generate_password_hash(pw), must_change=True)
     else:
         abort(400)
     save_users(users)
     app.logger.info("user %s %s by %s (role %s%s)", action, name, me, users.get(name, {}).get("role", "-"),
                     ", password set" if pw and action != "delete" else "")
     return redirect(url_for("users_page", msg=f"User {name}: {'added' if action == 'add' else action + 'd'}."))
+
+
+@app.route("/password", methods=["GET", "POST"])
+@login_required
+def change_password():
+    me, err = session["user"], None
+    forced = must_change(me)
+    if request.method == "POST":
+        users, pw = load_users(), request.form.get("password", "")
+        if len(pw) < MIN_PASSWORD:
+            err = f"Use at least {MIN_PASSWORD} characters."
+        elif pw != request.form.get("confirm", ""):
+            err = "The two passwords don't match."
+        elif password_ok(users[me], pw):
+            err = "Choose a different password from the current one."
+        else:
+            users[me] = {**users[me], "hash": generate_password_hash(pw), "must_change": False}
+            save_users(users)
+            app.logger.info("password changed by %s", me)
+            return redirect(url_for("dashboard"))
+    return render_template("password.html", forced=forced, err=err, min_pw=MIN_PASSWORD)
 
 
 @app.post("/logout")
