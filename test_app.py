@@ -237,7 +237,8 @@ def test_customer_names_and_customers_page(monkeypatch):
     monkeypatch.undo()  # drop the autouse stub; this test uses the real lookup
     monkeypatch.setattr(a, "must_change", lambda name: False)
     cust = [{"id": 7, "name": "Acme Oy", "license_enforcement": "LIMITED", "created": "2025-01-01T00:00:00Z",
-             "services": [{"service_subscriptions": [{"id": "sub-1", "state": "ACTIVE", "autorenew": False}]}]}]  # summary only
+             "services": [{"scm_uri": "acme-uri-1", "service_subscriptions": [{"id": "sub-1", "state": "ACTIVE", "autorenew": False},
+                                                                     {"id": "sub-2"}]}]}]  # summary only
     subs = [{"id": "sub-1", "state": "ACTIVE", "term": "ONE_YEAR", "autorenew": True, "current_plan": {"plan": "ENTERPRISE_CLM_STD"},
              "details": {"scm_uri": "https://cert-manager.com/customer/acme"},
              "items": {"children": [{"friendly_name": "Public Certificates", "level": "FAMILY", "children": [
@@ -262,6 +263,7 @@ def test_customer_names_and_customers_page(monkeypatch):
     assert c.get("/customers/names.json").get_json() == [{"id": "7", "name": "Acme Oy"}]
     page = c.get("/customers").get_data(as_text=True)
     assert "Acme Oy" in page and "LIMITED" in page and 'data-subs="/customers/7/subscriptions"' in page
+    assert "acme-uri-1" in page and "sub-1" in page and "sub-2" in page  # SCM URI and subscription IDs on the row
     assert "2025-01-01" not in page  # created/modified no longer shown
     part = c.get("/customers/7/subscriptions").get_data(as_text=True)
     assert "Subscription sub-1" in part and "ENTERPRISE_CLM_STD" in part and "Auto-renew on" in part and "acme" in part
