@@ -21,12 +21,12 @@
 </form>
 {% if error %}<div class="note err">{{ error }}</div>{% endif %}
 {% if rows %}
-<div class="chead" aria-hidden="true"><span class="hide-sm">Customer ID</span><span>Customer name · SCM URI</span><span class="hide-sm">Subscription ID</span><span class="hide-sm">License enforcement</span><span></span></div>
+<div class="chead" aria-hidden="true"><span class="hide-sm">Customer ID</span><span>Customer name</span><span class="hide-sm">Subscription ID</span><span class="hide-sm">License enforcement</span><span></span></div>
 {% for c in rows %}
 <details class="crow">
   {% set svcs = c.services or [] %}
   <summary><span class="hide-sm cid">{{ c.id }}</span>
-    <span><b style="font-weight:500">{{ c.name }}</b>{% for u in svcs|map(attribute='scm_uri')|select|unique %}<span class="uri">{{ u }}</span>{% endfor %}</span>
+    <span><b style="font-weight:500">{{ c.name }}</b>{% for u in svcs|map(attribute='scm_uri')|select|unique %}<span class="uri">SCM URI: {{ u }}</span>{% endfor %}</span>
     <span class="hide-sm cid">{% for s in svcs %}{% for sub in s.service_subscriptions or [] %}<span style="display:block">{{ sub.id }}</span>{% endfor %}{% endfor %}</span>
     <span class="hide-sm">{% if c.license_enforcement %}<span class="pill">{{ c.license_enforcement }}</span>{% endif %}</span></summary>
   <div style="padding:4px 4px 10px">

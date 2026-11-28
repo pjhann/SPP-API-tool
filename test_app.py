@@ -263,7 +263,7 @@ def test_customer_names_and_customers_page(monkeypatch):
     assert c.get("/customers/names.json").get_json() == [{"id": "7", "name": "Acme Oy"}]
     page = c.get("/customers").get_data(as_text=True)
     assert "Acme Oy" in page and "LIMITED" in page and 'data-subs="/customers/7/subscriptions"' in page
-    assert "acme-uri-1" in page and "sub-1" in page and "sub-2" in page  # SCM URI and subscription IDs on the row
+    assert "SCM URI: acme-uri-1" in page and "sub-1" in page and "sub-2" in page  # SCM URI and subscription IDs on the row
     assert "2025-01-01" not in page  # created/modified no longer shown
     part = c.get("/customers/7/subscriptions").get_data(as_text=True)
     assert "Subscription sub-1" in part and "ENTERPRISE_CLM_STD" in part and "Auto-renew on" in part and "acme" in part
