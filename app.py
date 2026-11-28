@@ -401,6 +401,8 @@ def customers_csv():
 @admin_required
 def settings():
     msg, ok, f = None, None, request.form
+    if request.args.get("saved"):
+        msg, ok = "Saved. All pages now use these settings.", True
     fields = [k for k in CONF if k != "client_secret"]
     vals = {k: f.get(k, "").strip() if request.method == "POST" else conf(k) for k in fields}
     # The secret is never sent back to the browser; a blank field keeps the current one.
@@ -419,7 +421,7 @@ def settings():
             app.logger.info("SPP settings changed by %s (account %s, client %s)", session["user"], vals["account_id"], vals["client_id"])
             if vals["insecure"]:
                 app.logger.warning("SSL override ON: API certificate checks disabled by %s", session["user"])
-            msg, ok = "Saved. All pages now use these settings.", True
+            return redirect(url_for("settings", saved=1))  # a GET page, so Back/refresh don't resubmit
         else:
             try:
                 r = SPP({**vals, "client_secret": secret}).call("GET", "/customers", params={"page": 0, "size": 1})
@@ -916,8 +918,23 @@ def bulk_preview(kind):
         add_prices(jobs)
     prune()
     token = secrets.token_urlsafe(16)
-    STORE[token] = {"user": session["user"], "kind": kind, "jobs": jobs, "t": time.time()}
-    return render_template("bulk.html", kind=kind, jobs=jobs, errs=errs, skipped=skipped, token=token)
+    STORE[token] = {"user": session["user"], "kind": kind, "jobs": jobs, "errs": errs, "skipped": skipped, "t": time.time()}
+    # Redirect to a GET page, so the browser's Back and refresh show it again instead of resubmitting the form.
+    return redirect(url_for("bulk_preview_page", kind=kind, token=token))
+
+
+@app.get("/bulk/<kind>/preview/<token>")
+@login_required
+def bulk_preview_page(kind, token):
+    s = STORE.get(token)
+    if s and s["user"] == session["user"]:
+        return render_template("bulk.html", kind=s["kind"], jobs=s["jobs"], errs=s["errs"], skipped=s["skipped"], token=token)
+    r = RESULTS.get(token)
+    if r and r["user"] == session["user"]:  # already submitted (e.g. Back after Confirm): show what happened
+        return redirect(url_for("bulk_results_page", kind=r["kind"], token=token))
+    if kind not in KINDS:
+        abort(404)
+    return render_template("bulk.html", kind=kind, error="That preview has expired (previews are kept for an hour). Please start again.")
 
 
 @app.post("/bulk/run")
@@ -931,7 +948,18 @@ def bulk_run():
     RESULTS[token] = {"user": s["user"], "kind": s["kind"], "rows": res, "t": time.time()}
     app.logger.info("bulk %s by %s: %d ok, %d failed", s["kind"], s["user"],
                     sum(r["ok"] for r in res), sum(not r["ok"] for r in res))
-    return render_template("bulk.html", kind=s["kind"], results=res, token=token)
+    return redirect(url_for("bulk_results_page", kind=s["kind"], token=token))
+
+
+@app.get("/bulk/<kind>/results/<token>")
+@login_required
+def bulk_results_page(kind, token):
+    r = RESULTS.get(token)
+    if not r or r["user"] != session["user"]:
+        if kind not in KINDS:
+            abort(404)
+        return render_template("bulk.html", kind=kind, error="Those results have expired (they are kept for an hour).")
+    return render_template("bulk.html", kind=r["kind"], results=r["rows"], token=token)
 
 
 @app.get("/bulk/results/<token>.csv")

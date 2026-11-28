@@ -81,13 +81,13 @@ def test_flow_runs_once(monkeypatch):
     assert c.post("/login", data={"user": "u", "password": "p", "csrf": "t"}).status_code == 302
     with c.session_transaction() as s:
         s["csrf"] = "t"
-    r = c.post("/bulk/subscriptions/preview", data={"csrf": "t", "file": (io.BytesIO(b"customer_id,term\n7,ONE_YEAR\n"), "a.csv")})
+    r = c.post("/bulk/subscriptions/preview", data={"csrf": "t", "file": (io.BytesIO(b"customer_id,term\n7,ONE_YEAR\n"), "a.csv")}, follow_redirects=True)
     token = r.get_data(as_text=True).split('name="token" value="')[1].split('"')[0]
     assert not calls  # preview sends nothing
-    assert c.post("/bulk/run", data={"csrf": "t", "token": token}).status_code == 200
-    assert c.post("/bulk/run", data={"csrf": "t", "token": token}).status_code == 400  # no double run
+    assert c.post("/bulk/run", data={"csrf": "t", "token": token}, follow_redirects=True).status_code == 200
+    assert c.post("/bulk/run", data={"csrf": "t", "token": token}, follow_redirects=True).status_code == 400  # no double run
     assert calls == [("POST", "/customers/7/servicesubscriptions")]
-    assert c.post("/bulk/run", data={"token": token}).status_code == 400  # csrf enforced
+    assert c.post("/bulk/run", data={"token": token}, follow_redirects=True).status_code == 400  # csrf enforced
     assert c.get("/dashboard").status_code == 200
 
 
@@ -127,7 +127,7 @@ def test_inventory_preview_shows_price(monkeypatch):
     with c.session_transaction() as s:
         s["user"], s["csrf"] = "u", "t"
     form = {"csrf": "t", "customer_id": "7", "subscription_id": "9", "qty_PUB_SSL_OV_WC": "3", "qty_PRIV_SSL_WC": "2"}
-    page = c.post("/bulk/inventory/preview", data=form).get_data(as_text=True)
+    page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
     sent = [{"product": "PUB_SSL_OV_WC", "current_total": 3, "future_total": 11},   # 8 held next term + 3 bought
             {"product": "PRIV_SSL_WC", "current_total": 2, "future_total": 2}]       # not held yet
     assert [(m, p) for m, p, _ in calls] == [("GET", "/customers/7/servicesubscriptions/9"),
@@ -142,17 +142,17 @@ def test_inventory_preview_shows_price(monkeypatch):
         ok, status_code, text = False, 500, "boom"
         def raise_for_status(self): raise a.requests.HTTPError("500 boom")
     resp["POST"] = Down({})
-    page = c.post("/bulk/inventory/preview", data=form).get_data(as_text=True)
+    page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
     assert "Price not available" in page and "Confirm and submit" in page  # failed price still previews
     resp["GET"] = Down({})
-    page = c.post("/bulk/inventory/preview", data=form).get_data(as_text=True)
+    page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
     assert "could not be read" in page and "Confirm and submit" not in page  # never guess the total
     resp["SUB"], calls[:] = R({"autorenew": False}), []  # no auto-renew: SPP wants future_total, and it must be 0
-    page = c.post("/bulk/inventory/preview", data=form).get_data(as_text=True)
+    page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
     assert [m for m, _, _ in calls] == ["GET", "POST"] and "Auto-renew is off" in page and "Confirm and submit" in page
     assert calls[1][2]["items_as_list"] == [{"product": "PUB_SSL_OV_WC", "current_total": 3, "future_total": 0},
                                           {"product": "PRIV_SSL_WC", "current_total": 2, "future_total": 0}]
-    assert "Enter a quantity" in c.post("/bulk/inventory/preview", data={**form, "qty_PUB_SSL_OV_WC": "", "qty_PRIV_SSL_WC": ""}).get_data(as_text=True)
+    assert "Enter a quantity" in c.post("/bulk/inventory/preview", data={**form, "qty_PUB_SSL_OV_WC": "", "qty_PRIV_SSL_WC": ""}, follow_redirects=True).get_data(as_text=True)
 
 
 def test_settings(monkeypatch, tmp_path):
@@ -193,13 +193,13 @@ def test_multiple_subscriptions_from_form(monkeypatch):
         d["customer_id"] = [str(100 + i) for i in range(n)]
         d.update(over)
         return {"csrf": "t", **d}
-    page = c.post("/bulk/subscriptions/preview", data=form(3, plan=["", "ENTERPRISE_CLM_STD", ""], customer_id=["100", "", "102"])).get_data(as_text=True)
+    page = c.post("/bulk/subscriptions/preview", data=form(3, plan=["", "ENTERPRISE_CLM_STD", ""], customer_id=["100", "", "102"]), follow_redirects=True).get_data(as_text=True)
     assert "Subscription 1: customer 100" in page and "Subscription 3: customer 102" in page
     assert "Subscription 2: customer_id missing" in page and "2 order(s) ready" in page and not calls
     token = page.split('name="token" value="')[1].split('"')[0]
-    c.post("/bulk/run", data={"csrf": "t", "token": token})
+    c.post("/bulk/run", data={"csrf": "t", "token": token}, follow_redirects=True)
     assert calls == ["/customers/100/servicesubscriptions", "/customers/102/servicesubscriptions"]
-    assert "1 to 10 subscriptions" in c.post("/bulk/subscriptions/preview", data=form(11)).get_data(as_text=True)
+    assert "1 to 10 subscriptions" in c.post("/bulk/subscriptions/preview", data=form(11), follow_redirects=True).get_data(as_text=True)
 
 
 def test_ssl_override_only_for_api_calls(monkeypatch):
@@ -237,10 +237,10 @@ def test_orders_are_logged_with_customer_name(monkeypatch, tmp_path):
     with c.session_transaction() as s:
         s["user"], s["csrf"] = "u", "t"
     page = c.post("/bulk/subscriptions/preview", data={"csrf": "t", "customer_id": "7", "customer_name": "typed, not sent",
-                                                       "plan": "ENTERPRISE_NO_CLM"}).get_data(as_text=True)
+                                                       "plan": "ENTERPRISE_NO_CLM"}, follow_redirects=True).get_data(as_text=True)
     assert "customer 7 (Acme Oy)" in page and "typed, not sent" not in page
     token = page.split('name="token" value="')[1].split('"')[0]
-    c.post("/bulk/run", data={"csrf": "t", "token": token})
+    c.post("/bulk/run", data={"csrf": "t", "token": token}, follow_redirects=True)
     log = [json.loads(x) for x in (tmp_path / "orders.log").read_text(encoding="utf-8").splitlines()]
     assert len(log) == 1 and log[0]["user"] == "u" and log[0]["kind"] == "subscriptions" and log[0]["status"] == 201
     assert log[0]["order"] == "Subscription 1: customer 7 (Acme Oy)" and log[0]["request"] == "POST /customers/7/servicesubscriptions"
@@ -287,9 +287,9 @@ def test_subscription_recap_and_inventory_csv(monkeypatch, tmp_path):
     c = a.app.test_client()
     with c.session_transaction() as s:
         s["user"], s["csrf"] = "u", "t"
-    page = c.post("/bulk/subscriptions/preview", data={"csrf": "t", "customer_id": "7", "plan": "ENTERPRISE_CLM_STD"}).get_data(as_text=True)
+    page = c.post("/bulk/subscriptions/preview", data={"csrf": "t", "customer_id": "7", "plan": "ENTERPRISE_CLM_STD"}, follow_redirects=True).get_data(as_text=True)
     token = page.split('name="token" value="')[1].split('"')[0]
-    page = c.post("/bulk/run", data={"csrf": "t", "token": token}).get_data(as_text=True)
+    page = c.post("/bulk/run", data={"csrf": "t", "token": token}, follow_redirects=True).get_data(as_text=True)
     assert "Subscriptions created" in page and "new-1" in page and "ENTERPRISE_CLM_STD" in page
     csv_text = c.get(f"/bulk/results/{token}/inventory.csv").get_data(as_text=True).splitlines()
     assert csv_text[0] == "customer_id,subscription_id,product,quantity"
@@ -341,3 +341,22 @@ def test_users_and_roles(monkeypatch, tmp_path):
     assert c.get("/settings").status_code == 200                     # role changes apply at once
     users = a.load_users(); del users["eve"]; a.save_users(users)
     assert c.get("/dashboard").status_code == 302                    # deleted account is logged out
+
+
+def test_back_and_refresh_do_not_resubmit(monkeypatch, tmp_path):
+    monkeypatch.setattr(a, "SETTINGS_FILE", str(tmp_path / "settings.json"))
+    calls = []
+    monkeypatch.setattr(a.spp, "call", lambda m, p, **kw: calls.append(p) or FakeResp())
+    c = a.app.test_client()
+    with c.session_transaction() as s:
+        s["user"], s["csrf"] = "u", "t"
+    r = c.post("/bulk/subscriptions/preview", data={"csrf": "t", "customer_id": "7"})
+    assert r.status_code == 302 and "/bulk/subscriptions/preview/" in r.location   # the preview is a GET page
+    preview, token = r.location, r.location.rsplit("/", 1)[1]
+    assert "Confirm and submit" in c.get(preview).get_data(as_text=True)           # refresh / Back shows it again
+    r = c.post("/bulk/run", data={"csrf": "t", "token": token})
+    assert r.status_code == 302 and "/bulk/subscriptions/results/" in r.location
+    assert "Subscriptions created" in c.get(r.location).get_data(as_text=True)      # refresh on results: no resend
+    back = c.get(preview)                                                            # Back to the submitted preview
+    assert back.status_code == 302 and "/results/" in back.location and calls == ["/customers/7/servicesubscriptions"]
+    assert "expired" in c.get("/bulk/subscriptions/preview/nope").get_data(as_text=True)
