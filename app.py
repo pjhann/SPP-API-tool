@@ -1,6 +1,6 @@
 """SPP bulk tool: browse customers, bulk-add subscriptions and inventory from CSV."""
 import csv, hmac, io, json, logging, os, re, secrets, time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from urllib.parse import quote
 
@@ -16,6 +16,7 @@ app = Flask(__name__)
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=E.get("COOKIE_SECURE", "1") == "1",  # set COOKIE_SECURE=0 only for local http
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=8),  # a copied login cookie stops working after a working day
     MAX_CONTENT_LENGTH=32 * 1024 * 1024,  # issuance exports are several MB; CSV uploads are capped by MAX_ROWS
 )
 
@@ -27,8 +28,6 @@ CONF = {
     "client_secret": ("SPP_CLIENT_SECRET", ""),
     "token_url": ("SPP_TOKEN_URL", "https://auth.sso.sectigo.com/auth/realms/apiclients/protocol/openid-connect/token"),
     "base_url": ("SPP_BASE_URL", "https://partnerapi.enterprise.sectigo.com/api/v1/partner"),
-    # "1" skips TLS certificate checks on API base URL calls only; the token endpoint (client secret) stays verified.
-    "insecure": ("SPP_INSECURE_API", ""),
 }
 SETTINGS_FILE = E.get("SETTINGS_FILE", "data/settings.json")
 
@@ -125,6 +124,7 @@ PRODUCT_GROUPS = [
 PRODUCT_INFO = {code: (cat, label) for cat, g in PRODUCT_GROUPS for code, label in g.items()}
 PRODUCTS = list(PRODUCT_INFO)
 MAX_FORM_SUBS = 10  # subscriptions per form submit
+MAX_CSV_BYTES = 2 * 1024 * 1024
 MAX_ROWS = 500  # shortcut: runs inside one request, upgrade to a background job above a few hundred rows
 
 
@@ -151,7 +151,7 @@ class SPP:
         refreshed = False
         base = self.c("base_url").rstrip("/") + "/" + self.c("account_id")
         for attempt in range(4):
-            r = requests.request(method, base + path, timeout=60, verify=not self.c("insecure"),
+            r = requests.request(method, base + path, timeout=60,
                                  headers={"Authorization": "Bearer " + self.token()}, **kw)
             if r.status_code == 401 and not refreshed:
                 self._tok, refreshed = None, True
@@ -171,7 +171,7 @@ STORE, RESULTS = {}, {}  # shortcut: in-memory, so run gunicorn with 1 worker; u
 def prune():
     cutoff = time.time() - 3600
     for d in (STORE, RESULTS):
-        for k in [k for k, v in d.items() if v["t"] < cutoff]:
+        for k in [k for k, v in list(d.items()) if v["t"] < cutoff]:  # copy: other threads add entries meanwhile
             d.pop(k, None)
 
 
@@ -270,6 +270,7 @@ def login():
         if ok:
             session.clear()
             session["user"] = name
+            session.permanent = True  # expires after PERMANENT_SESSION_LIFETIME
             app.logger.info("login %s", name)
             return redirect(url_for("dashboard"))
         err = "Invalid login"
@@ -472,8 +473,6 @@ def settings():
             save_settings({**SETTINGS, **vals, "client_secret": secret})
             spp._tok = None  # next call fetches a token with the new client
             app.logger.info("SPP settings changed by %s (account %s, client %s)", session["user"], vals["account_id"], vals["client_id"])
-            if vals["insecure"]:
-                app.logger.warning("SSL override ON: API certificate checks disabled by %s", session["user"])
             return redirect(url_for("settings", saved=1))  # a GET page, so Back/refresh don't resubmit
         else:
             try:
@@ -937,6 +936,8 @@ def bulk_preview(kind):
     if kind not in KINDS:
         abort(404)
     f, form = request.files.get("file"), request.form
+    if f and f.filename and (request.content_length or 0) > MAX_CSV_BYTES:  # the app-wide limit is 32 MB for Excel
+        return render_template("bulk.html", kind=kind, error=f"CSV files can be at most {MAX_CSV_BYTES // 1024 // 1024} MB.")
     if f and f.filename:
         try:
             text = f.read().decode("utf-8-sig")

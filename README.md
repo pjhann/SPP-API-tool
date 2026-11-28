@@ -1,0 +1,78 @@
+# SPP API tool
+
+Web tool for the Sectigo Partner Platform (SPP) API: browse customers and their subscriptions, create
+subscriptions, add inventory (from a form or CSV), and build a priced issuance report from Sectigo's Excel export.
+
+## Run it
+
+Requires Docker Desktop. From this folder:
+
+```bash
+docker compose up -d --build
+```
+
+Open http://localhost:8000. The app only listens on this computer (127.0.0.1). To reach it from other
+machines, put an HTTPS reverse proxy in front of it (and limit login attempts there, e.g. nginx `limit_req`),
+or keep it behind the VPN.
+
+**First login:** if no user has been saved yet, log in as `admin` / `admin` (or `APP_USER` / `APP_PASSWORD`
+from `.env`) and set a new password straight away. Every account must set its own password at its first login.
+
+**Then, as admin:** Settings → enter the SPP partner account ID, API client ID and secret, Test connection,
+Save. For the issuance report, map the price groups to SPP price lists under Settings → Issuance report pricing.
+
+## Configuration
+
+Everything is optional; see `.env.example`. Copy it to `.env` only if you need a value. Never commit `.env`
+(it is in `.gitignore`).
+
+| Value | Default |
+|---|---|
+| `SECRET_KEY` | random, created once in `data/secret_key` |
+| `APP_USER` / `APP_PASSWORD` | `admin` / `admin`, only until the first password change |
+| `SPP_*` | set on the Settings page instead |
+| `COOKIE_SECURE` | `1`; set `0` only when using plain http on another host than localhost |
+
+## Data and backup
+
+Everything the app keeps is in `./data` (mounted into the container). Files are readable only by the app.
+
+| File | Content |
+|---|---|
+| `settings.json` | SPP account, API client ID **and secret**, price list mapping |
+| `users.json` | users, roles, password hashes |
+| `secret_key` | signs login cookies; deleting it logs everyone out |
+| `issuance.json` | the last uploaded issuance report (Issuance report → Delete data removes it) |
+| `orders.log` | one JSON line per subscription/inventory order sent to SPP |
+
+- Back up `./data` with your normal backups. Restoring it restores users, settings and the order history.
+- Keep this folder **out of OneDrive or other cloud sync**: `settings.json` holds the API client secret.
+
+## Users
+
+Admins manage accounts on the Users page and are the only ones who can open Settings. Users can use
+everything else. A password set by an admin is temporary: the user chooses their own at next login.
+Anyone can change their password from the menu. Logins expire after 8 hours.
+
+## Upgrade
+
+```bash
+git pull origin main
+```
+
+```bash
+docker compose up -d --build
+```
+
+Data in `./data` is kept. Dependencies are pinned in `requirements.txt`; to upgrade one, change its version,
+run the tests, and rebuild.
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+```
+
+```bash
+pytest
+```
