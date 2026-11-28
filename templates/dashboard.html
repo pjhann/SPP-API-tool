@@ -3,8 +3,8 @@
 .mchart{display:grid;grid-template-columns:repeat({{ monthly|length or 1 }},minmax(0,1fr));gap:2px;align-items:end;height:200px;
   border-bottom:1px solid var(--line);margin:28px 0 0;position:relative}
 .mbar{height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative;outline:none;cursor:default}
-.mbar i{display:block;width:min(70%,34px);background:#7c5ce6;border-radius:4px 4px 0 0;min-height:1px}
-.mbar:hover i,.mbar:focus i{background:#6544d9}
+.mbar i{display:block;width:min(70%,34px);background:var(--mint-chart);border-radius:4px 4px 0 0;min-height:1px}
+.mbar:hover i,.mbar:focus i{background:var(--mint-btn)}
 .mbar .tip{position:absolute;bottom:calc(var(--h) + 8px);background:var(--ink);color:#fff;font-size:12px;padding:5px 8px;border-radius:8px;
   white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .1s;z-index:2}
 .mbar:hover .tip,.mbar:focus .tip{opacity:1}
@@ -13,6 +13,17 @@
 .mlabels{display:grid;grid-template-columns:repeat({{ monthly|length or 1 }},minmax(0,1fr));gap:2px;font-size:11px;color:var(--muted);text-align:center;margin-top:6px}
 .mlabels b{display:block;font-weight:500;color:var(--ink)}
 </style>
+{% if rep and monthly %}{% set names = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'] %}
+{% set last = monthly[-1] %}{% set busiest = monthly|sort(attribute=1)|last %}
+<div class="row">
+  <div class="stat"><span class="muted">Issued in {{ names[last[0][5:7]|int - 1] }} {{ last[0][:4] }}</span><b>{{ last[1] }}</b>
+    <span class="pill ok">latest month in the data</span></div>
+  <div class="stat"><span class="muted">Last {{ monthly|length }} months</span><b>{{ monthly|sum(attribute=1) }}</b>
+    <span class="pill ok">{{ ic or 'all customers' }}</span></div>
+  <div class="stat"><span class="muted">Busiest month</span><b>{{ busiest[1] }}</b>
+    <span class="pill ok">{{ names[busiest[0][5:7]|int - 1] }} {{ busiest[0][:4] }}</span></div>
+</div>
+{% endif %}
 <div class="card">
   <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-end">
     <div><h2 style="margin-bottom:4px">Certificates issued per month</h2>
