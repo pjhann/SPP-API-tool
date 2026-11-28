@@ -12,8 +12,9 @@ a{color:inherit}
 .app{display:grid;grid-template-columns:250px 1fr;min-height:100vh}
 .side{background:rgba(255,255,255,.025);border-right:1px solid var(--side-line);padding:18px 14px;display:flex;flex-direction:column;gap:2px;position:sticky;top:0;height:100vh;color:var(--side-ink)}
 .brand{display:flex;align-items:center;gap:11px;font-weight:700;font-size:17px;padding:4px 8px 26px;color:#fff;white-space:nowrap}
-.logo{width:36px;height:36px;border-radius:11px;background:var(--mint);display:grid;place-items:center;flex:none}
-.logo svg{width:20px;height:20px;fill:none;stroke:var(--mint-ink);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.wordmark{display:inline-flex;align-items:center;gap:6px;color:inherit}
+.mark{width:46px;height:46px;color:var(--mint);flex:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .side .nav{display:flex;align-items:center;gap:12px;padding:11px 14px;border-radius:12px;text-decoration:none;color:var(--side-ink);font-weight:500;border:0;background:none;font:inherit;width:100%;cursor:pointer;text-align:left;position:relative}
 .side .nav:hover{background:rgba(255,255,255,.06);color:#fff;filter:none}
 .side .nav.on{background:rgba(43,180,135,.16);color:#8de6c4}
@@ -73,11 +74,11 @@ code{background:var(--soft);padding:1px 6px;border-radius:6px;font-size:12px}
 }
 </style></head><body>
 {% macro icon(d) %}<svg viewBox="0 0 24 24" aria-hidden="true">{{ d|safe }}</svg>{% endmacro %}
-{% macro logo() %}<span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V7z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></span>{% endmacro %}
+{% macro logo() %}<span class="sr">SPP API Manager</span><span class="wordmark" aria-hidden="true">SPP <svg class="mark" viewBox="0 0 48 48" aria-hidden="true"><g stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M16.2 16.2L9 9"/><path d="M14.1 25.0L5 26"/><path d="M17.8 33.4L12 42"/><path d="M33.9 19.3L43 15"/><path d="M33.4 31.8L42 39"/></g><g fill="currentColor"><circle cx="9" cy="9" r="3.6"/><circle cx="5" cy="26" r="3.6"/><circle cx="12" cy="42" r="3.6"/><circle cx="43" cy="15" r="3.6"/><circle cx="42" cy="39" r="3.6"/><path d="M34.00 21.97 L36.39 22.38 L36.39 25.62 L34.00 26.03 L33.42 27.90 L32.50 29.64 L33.91 31.62 L31.62 33.91 L29.64 32.50 L27.90 33.42 L26.03 34.00 L25.62 36.39 L22.38 36.39 L21.97 34.00 L20.10 33.42 L18.36 32.50 L16.38 33.91 L14.09 31.62 L15.50 29.64 L14.58 27.90 L14.00 26.03 L11.61 25.62 L11.61 22.38 L14.00 21.97 L14.58 20.10 L15.50 18.36 L14.09 16.38 L16.38 14.09 L18.36 15.50 L20.10 14.58 L21.97 14.00 L22.38 11.61 L25.62 11.61 L26.03 14.00 L27.90 14.58 L29.64 15.50 L31.62 14.09 L33.91 16.38 L32.50 18.36 L33.42 20.10Z"/></g><circle cx="24" cy="24" r="7.6" fill="var(--mark-hole,#06201d)"/><text x="24" y="26.9" text-anchor="middle" font-size="7.8" font-weight="800" font-family="Inter,system-ui,sans-serif" fill="currentColor">API</text></svg> Manager</span>{% endmacro %}
 {% set ep, kind_ = request.endpoint, request.view_args.get('kind') if request.view_args else None %}
 {% if session.user %}<div class="app">
 <nav class="side" aria-label="Main menu">
-  <div class="brand">{{ logo() }}SPP API Manager</div>
+  <div class="brand">{{ logo() }}</div>
   <a class="nav {{ 'on' if ep == 'dashboard' }}" href="{{ url_for('dashboard') }}">{{ icon('<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>') }}<span>Dashboard</span></a>
   <a class="nav {{ 'on' if ep == 'customers' }}" href="{{ url_for('customers') }}">{{ icon('<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6"/><path d="M16 4a4 4 0 0 1 0 8M22 21c0-3-2-5-4-5.5"/>') }}<span>Customers</span></a>
   <a class="nav {{ 'on' if ep and ep.startswith('issuance') }}" href="{{ url_for('issuance_report') }}">{{ icon('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 17v-3M12 17v-6M16 17v-2"/>') }}<span>Issuance report</span></a>
