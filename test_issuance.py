@@ -6,7 +6,14 @@ import tempfile
 os.environ.update(SECRET_KEY="x", APP_USER="u", APP_PASSWORD="p", SPP_ACCOUNT_ID="123", SPP_CLIENT_ID="i",
                   SPP_CLIENT_SECRET="s", COOKIE_SECURE="0", SETTINGS_FILE=os.path.join(tempfile.mkdtemp(), "settings.json"))
 import openpyxl
+import pytest
 import issuance as I
+
+
+@pytest.fixture(autouse=True)
+def no_forced_password_change(monkeypatch):
+    import app
+    monkeypatch.setattr(app, "must_change", lambda name: False)  # covered in test_app.py
 
 OV = "scm.customer.certificate.ssl.ov.sectigo."
 D = dt.datetime

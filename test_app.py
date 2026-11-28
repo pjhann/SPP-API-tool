@@ -11,6 +11,7 @@ import app as a
 @pytest.fixture(autouse=True)
 def no_customer_lookup(monkeypatch):
     monkeypatch.setattr(a, "customer_names", lambda: {})  # tests that need names set their own
+    monkeypatch.setattr(a, "must_change", lambda name: False)  # the forced first-login change has its own test
 
 
 def test_subs_parse():
@@ -249,6 +250,7 @@ def test_orders_are_logged_with_customer_name(monkeypatch, tmp_path):
 
 def test_customer_names_and_customers_page(monkeypatch):
     monkeypatch.undo()  # drop the autouse stub; this test uses the real lookup
+    monkeypatch.setattr(a, "must_change", lambda name: False)
     cust = [{"id": 7, "name": "Acme Oy", "license_enforcement": "LIMITED", "created": "2025-01-01T00:00:00Z",
              "services": [{"service_subscriptions": [{"id": "sub-1", "state": "ACTIVE", "autorenew": False}]}]}]  # summary only
     subs = [{"id": "sub-1", "state": "ACTIVE", "term": "ONE_YEAR", "autorenew": True, "current_plan": {"plan": "ENTERPRISE_CLM_STD"},
@@ -360,3 +362,47 @@ def test_back_and_refresh_do_not_resubmit(monkeypatch, tmp_path):
     back = c.get(preview)                                                            # Back to the submitted preview
     assert back.status_code == 302 and "/results/" in back.location and calls == ["/customers/7/servicesubscriptions"]
     assert "expired" in c.get("/bulk/subscriptions/preview/nope").get_data(as_text=True)
+
+
+def test_first_login_forces_own_password(monkeypatch, tmp_path):
+    monkeypatch.undo()  # use the real must_change
+    monkeypatch.setattr(a, "SETTINGS_FILE", str(tmp_path / "settings.json"))
+    c = a.app.test_client()
+
+    def login(u, p):
+        with c.session_transaction() as s:
+            s["csrf"] = "t"
+        r = c.post("/login", data={"csrf": "t", "user": u, "password": p})
+        with c.session_transaction() as s:
+            s["csrf"] = "t"
+        return r
+    pw = lambda p, c2=None: c.post("/password", data={"csrf": "t", "password": p, "confirm": c2 or p})
+    assert login("u", "p").status_code == 302                          # first admin from the environment
+    assert c.get("/dashboard").location.endswith("/password")           # every page sends them to set a password
+    assert c.get("/settings").location.endswith("/password")
+    assert "Set a new password" in c.get("/password").get_data(as_text=True)
+    assert "at least 8" in pw("short").get_data(as_text=True)
+    assert "two passwords don" in pw("new-pass-123", "other-pass-123").get_data(as_text=True)
+    assert pw("new-pass-123").location.endswith("/dashboard")
+    assert c.get("/dashboard").status_code == 200
+    c.post("/logout", data={"csrf": "t"})
+    assert login("u", "p").status_code == 200                            # the setup password no longer works
+    assert login("u", "new-pass-123").status_code == 302 and c.get("/dashboard").status_code == 200
+    c.post("/users", data={"csrf": "t", "action": "add", "name": "eve", "password": "temp-pass-1", "role": "user"})
+    assert "must set password" in c.get("/users").get_data(as_text=True)
+    c.post("/logout", data={"csrf": "t"})
+    login("eve", "temp-pass-1")
+    assert c.get("/dashboard").location.endswith("/password")            # admin-set passwords are temporary too
+    users = json.loads((tmp_path / "users.json").read_text())
+    users["legacy"] = {"hash": a.generate_password_hash("legacy-pass-1"), "role": "user"}  # saved before the flag existed
+    (tmp_path / "users.json").write_text(json.dumps(users))
+    c.post("/logout", data={"csrf": "t"})
+    login("legacy", "legacy-pass-1")
+    assert c.get("/dashboard").location.endswith("/password")
+
+
+def test_secret_key_created_when_not_set(monkeypatch, tmp_path):
+    monkeypatch.delenv("SECRET_KEY", raising=False)
+    monkeypatch.setattr(a, "SETTINGS_FILE", str(tmp_path / "settings.json"))
+    k1 = a.secret_key()
+    assert len(k1) == 64 and a.secret_key() == k1 and oct((tmp_path / "secret_key").stat().st_mode & 0o777) == "0o600"
