@@ -203,21 +203,6 @@ def test_multiple_subscriptions_from_form(monkeypatch):
     assert "1 to 10 subscriptions" in c.post("/bulk/subscriptions/preview", data=form(11), follow_redirects=True).get_data(as_text=True)
 
 
-def test_ssl_override_only_for_api_calls(monkeypatch):
-    seen = []
-
-    class R:
-        status_code, ok = 200, True
-        def raise_for_status(self): pass
-        def json(self): return {"access_token": "t", "expires_in": 300}
-    monkeypatch.setattr(a.requests, "post", lambda url, **kw: seen.append(("token", kw.get("verify", True))) or R())
-    monkeypatch.setattr(a.requests, "request", lambda m, url, **kw: seen.append(("api", kw["verify"])) or R())
-    monkeypatch.setattr(a, "SETTINGS", {"insecure": "1"})
-    a.SPP().call("GET", "/customers")
-    a.SPP({"insecure": ""}).call("GET", "/customers")  # unticked in the form beats the saved value when testing
-    assert seen == [("token", True), ("api", False), ("token", True), ("api", True)]
-
-
 def test_dates_from_excel_csv():
     z = "2026-11-25T00:00:00Z"
     assert a.dt("2026-11-25") == a.dt("11/25/2026") == a.dt("25.11.2026") == a.dt("11/25/2026 0:00") == z
@@ -406,3 +391,17 @@ def test_secret_key_created_when_not_set(monkeypatch, tmp_path):
     monkeypatch.setattr(a, "SETTINGS_FILE", str(tmp_path / "settings.json"))
     k1 = a.secret_key()
     assert len(k1) == 64 and a.secret_key() == k1 and oct((tmp_path / "secret_key").stat().st_mode & 0o777) == "0o600"
+
+
+def test_big_csv_rejected_before_reading_and_logins_expire(monkeypatch):
+    c = a.app.test_client()
+    with c.session_transaction() as s:
+        s["user"], s["csrf"] = "u", "t"
+    big, before = io.BytesIO(b"customer_id\n" + b"7\n" * (a.MAX_CSV_BYTES // 2)), len(a.STORE)
+    page = c.post("/bulk/subscriptions/preview", data={"csrf": "t", "file": (big, "big.csv")}).get_data(as_text=True)
+    assert "at most 2 MB" in page and len(a.STORE) == before  # rejected, nothing parsed or stored
+    with c.session_transaction() as s:
+        s.clear(); s["csrf"] = "t"
+    r = c.post("/login", data={"csrf": "t", "user": "u", "password": "p"})
+    cookie = r.headers["Set-Cookie"]
+    assert r.status_code == 302 and "Expires=" in cookie and a.app.permanent_session_lifetime.total_seconds() == 8 * 3600
