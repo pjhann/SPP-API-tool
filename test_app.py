@@ -233,17 +233,12 @@ def test_orders_are_logged_with_customer_name(monkeypatch, tmp_path):
     assert log[0]["body"]["plan"] == "ENTERPRISE_NO_CLM" and "customer_name" not in log[0]["body"]
 
 
-def test_customer_names_and_customers_page(monkeypatch):
-    monkeypatch.undo()  # drop the autouse stub; this test uses the real lookup
+def spp_stub(monkeypatch, cust, resellers, subs=None):
+    """Real customer/reseller lookups on top of a fake SPP; caches emptied."""
+    monkeypatch.undo()  # drop the autouse stubs
     monkeypatch.setattr(a, "must_change", lambda name: False)
-    cust = [{"id": 7, "name": "Acme Oy", "license_enforcement": "LIMITED", "created": "2025-01-01T00:00:00Z",
-             "services": [{"scm_uri": "acme-uri-1", "service_subscriptions": [{"id": "sub-1", "state": "ACTIVE", "autorenew": False},
-                                                                     {"id": "sub-2"}]}]}]  # summary only
-    subs = [{"id": "sub-1", "state": "ACTIVE", "term": "ONE_YEAR", "autorenew": True, "current_plan": {"plan": "ENTERPRISE_CLM_STD"},
-             "details": {"scm_uri": "https://cert-manager.com/customer/acme"},
-             "items": {"children": [{"friendly_name": "Public Certificates", "level": "FAMILY", "children": [
-                 {"product": "PUB_SSL_OV_SDC", "friendly_name": "OV SSL", "current_total": 5, "future_total": 5, "level": "PRODUCT"}]},
-                 {"friendly_name": "Empty family", "level": "FAMILY", "children": []}]}}]
+    monkeypatch.setattr(a, "CUSTOMERS", {"t": 0, "rows": [], "names": {}})
+    monkeypatch.setattr(a, "RESELLERS", {"t": 0, "names": {}})
 
     class R:
         ok, status_code, text = True, 200, ""
@@ -251,23 +246,55 @@ def test_customer_names_and_customers_page(monkeypatch):
         def raise_for_status(self): pass
         def json(self): return self.body
     def call(m, p, params=None, **kw):
+        page = (params or {}).get("page", 0)
         if p == "/customers":
-            return R(cust if (params or {}).get("page", 0) == 0 else [])
+            return R(cust if page == 0 else [])
+        if p == "/resellers":
+            return R(resellers if page == 0 else [])
         assert p == "/customers/7/servicesubscriptions"
         return R(subs)
-    monkeypatch.setattr(a, "CUSTOMERS", {"t": 0, "names": {}})
     monkeypatch.setattr(a.spp, "call", call)
     c = a.app.test_client()
     with c.session_transaction() as s:
         s["user"] = "u"
+    return c
+
+
+def test_customer_names_and_customers_page(monkeypatch):
+    cust = [{"id": 7, "name": "Acme Oy", "license_enforcement": "LIMITED", "created": "2025-01-01T00:00:00Z", "partner_account": {"id": "r1"},
+             "services": [{"scm_uri": "acme-uri-1", "service_subscriptions": [{"id": "sub-1", "state": "ACTIVE", "autorenew": False},
+                                                                                {"id": "sub-2"}]}]}]  # summary only
+    subs = [{"id": "sub-1", "state": "ACTIVE", "term": "ONE_YEAR", "autorenew": True, "current_plan": {"plan": "ENTERPRISE_CLM_STD"},
+             "details": {"scm_uri": "https://cert-manager.com/customer/acme"},
+             "items": {"children": [{"friendly_name": "Public Certificates", "level": "FAMILY", "children": [
+                 {"product": "PUB_SSL_OV_SDC", "friendly_name": "OV SSL", "current_total": 5, "future_total": 5, "level": "PRODUCT"}]},
+                 {"friendly_name": "Empty family", "level": "FAMILY", "children": []}]}}]
+    c = spp_stub(monkeypatch, cust, [{"id": "r1", "name": "Elisa Oyj"}], subs)
     assert c.get("/customers/names.json").get_json() == [{"id": "7", "name": "Acme Oy"}]
     page = c.get("/customers").get_data(as_text=True)
     assert "Acme Oy" in page and "LIMITED" in page and 'data-subs="/customers/7/subscriptions"' in page
     assert "SCM URI: acme-uri-1" in page and "sub-1" in page and "sub-2" in page  # SCM URI and subscription IDs on the row
-    assert "2025-01-01" not in page  # created/modified no longer shown
+    assert "Reseller: Elisa Oyj" in page and "2025-01-01" not in page  # reseller named; created/modified no longer shown
     part = c.get("/customers/7/subscriptions").get_data(as_text=True)
     assert "Subscription sub-1" in part and "ENTERPRISE_CLM_STD" in part and "Auto-renew on" in part and "acme" in part
     assert "OV SSL" in part and "Empty family" not in part and "No inventory" not in part  # inventory read from the tree
+
+
+def test_customers_filtered_by_reseller(monkeypatch):
+    mk = lambda i, pa: {"id": i, "name": f"Cust {i}", "partner_account": pa, "services": []}
+    cust = [mk(1, {"id": "r1"}), mk(2, {"id": "123"}), mk(3, {"id": "r1"}), mk(4, {"id": "r9", "name": "Unlisted Oy"}), mk(5, {"id": "r1"})]
+    c = spp_stub(monkeypatch, cust, [{"id": "r1", "name": "Elisa Oyj"}, {"id": "r2", "name": "No Customers Oy"}])
+    page = c.get("/customers").get_data(as_text=True)
+    for opt in ("Elisa Oyj", "Mintly Oy", "No Customers Oy"):  # dropdown: resellers + own account (SPP_ACCOUNT_ID 123)
+        assert f"<option >{opt}</option>" in page
+    assert "Reseller: Mintly Oy" in page and "Reseller: Unlisted Oy" in page  # direct customer; name sent by SPP
+    page = c.get("/customers?reseller=Elisa+Oyj&size=2").get_data(as_text=True)
+    assert "Cust 1" in page and "Cust 3" in page and "Cust 2" not in page and "Cust 5" not in page  # page 0 of 3 matches
+    assert "reseller=Elisa+Oyj" in page and "<option selected>Elisa Oyj</option>" in page  # kept in the Next link
+    page = c.get("/customers?reseller=Elisa+Oyj&size=2&page=1").get_data(as_text=True)
+    assert "Cust 5" in page and "Cust 1" not in page
+    assert "Cust 2" in c.get("/customers?reseller=Mintly+Oy").get_data(as_text=True)
+    assert "not used together" in c.get("/customers?reseller=Elisa+Oyj&filter=name%3DX").get_data(as_text=True)
 
 
 def test_subscription_recap_and_inventory_csv(monkeypatch, tmp_path):

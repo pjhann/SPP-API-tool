@@ -399,29 +399,62 @@ def home():
     return redirect(url_for("dashboard"))
 
 
+CUSTOMERS = {"t": 0, "rows": [], "names": {}}
+RESELLERS = {"t": 0, "names": {}}
+
+
+def cached(cache, load):
+    """Reload cache after 5 minutes; keep the last good copy when SPP cannot be reached."""
+    if time.time() - cache["t"] > 300:
+        try:
+            cache.update(load(), t=time.time())
+        except (requests.RequestException, ValueError, AttributeError) as e:
+            app.logger.warning("customer/reseller list reload failed: %s", e)
+    return cache
+
+
+def all_customers():
+    def load():
+        rows = all_pages("/customers")
+        return {"rows": rows, "names": {str(c.get("id")): c.get("name") or "" for c in rows}}
+    return cached(CUSTOMERS, load)["rows"]
+
+
+def customer_names():
+    """{customer id: name}; {} when SPP cannot be reached."""
+    all_customers()
+    return CUSTOMERS["names"]
+
+
+def reseller_names():
+    """{partner account id: name}: our resellers plus our own account (for direct customers)."""
+    names = cached(RESELLERS, lambda: {"names": {str(r.get("id")): r.get("name") or "" for r in all_pages("/resellers")}})["names"]
+    return {**names, conf("account_id"): pricing()["own_account"]}
+
+
+def reseller_of(c, names):
+    """The customer list only carries the partner account id (docs); look the name up, else use a name if SPP sent one."""
+    pa = c.get("partner_account") or {}
+    return names.get(str(pa.get("id"))) or pa.get("name") or str(pa.get("id") or "")
+
+
 @app.get("/customers")
 @login_required
 def customers():
     p = {"page": request.args.get("page", 0, int), "size": request.args.get("size", 20, int)}
-    if request.args.get("filter"):
-        p["filter"] = request.args["filter"]
-    r = spp.call("GET", "/customers", params=p)
-    rows = rows_of(r.json()) if r.ok else []
-    return render_template("customers.html", p=p, rows=rows, error=None if r.ok else f"{r.status_code} {r.text[:300]}")
-
-
-CUSTOMERS = {"t": 0, "names": {}}
-
-
-def customer_names():
-    """{customer id: name}, cached for 5 minutes; {} when SPP cannot be reached."""
-    if time.time() - CUSTOMERS["t"] > 300:
-        try:
-            CUSTOMERS["names"] = {str(c.get("id")): c.get("name") or "" for c in all_pages("/customers")}
-            CUSTOMERS["t"] = time.time()
-        except (requests.RequestException, ValueError, AttributeError) as e:
-            app.logger.warning("customer list for name lookup failed: %s", e)
-    return CUSTOMERS["names"]
+    names, sel, err = reseller_names(), request.args.get("reseller", ""), None
+    if sel:  # reseller filter: take the cached full list, filter and page here (SPP's own filter is not combined)
+        rows = [c for c in all_customers() if reseller_of(c, names) == sel][p["page"] * p["size"]:][:p["size"]]
+    else:
+        if request.args.get("filter"):
+            p["filter"] = request.args["filter"]
+        r = spp.call("GET", "/customers", params=p)
+        rows = rows_of(r.json()) if r.ok else []
+        err = None if r.ok else f"{r.status_code} {r.text[:300]}"
+    for c in rows:
+        c["reseller"] = reseller_of(c, names)
+    return render_template("customers.html", p=p, rows=rows, error=err, sel=sel,
+                           resellers=sorted(set(names.values()) | ({sel} if sel else set()), key=str.lower))
 
 
 @app.get("/customers/<cid>/subscriptions")
