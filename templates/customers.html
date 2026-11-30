@@ -16,17 +16,19 @@
 <h1>Customers</h1>
 <form method="get">
 <label>Filter<input name="filter" value="{{ request.args.get('filter','') }}" placeholder="key=value, e.g. name=Acme"></label>
+<label>Reseller<select name="reseller"><option value="">All resellers</option>{% for r in resellers %}<option {{ 'selected' if r == sel }}>{{ r }}</option>{% endfor %}</select></label>
 <label>Page size<input name="size" type="number" min="1" value="{{ p.size }}" style="width:7em"></label>
 <button class="dark">Search</button> <a class="btn" href="{{ url_for('customers_csv') }}">Download all as CSV</a>
 </form>
 {% if error %}<div class="note err">{{ error }}</div>{% endif %}
+{% if sel and request.args.get('filter') %}<div class="note warn">The text filter is not used together with a reseller. Choose "All resellers" to use it.</div>{% endif %}
 {% if rows %}
 <div class="chead" aria-hidden="true"><span class="hide-sm">Customer ID</span><span>Customer name</span><span class="hide-sm">Subscription ID</span><span class="hide-sm">License enforcement</span><span></span></div>
 {% for c in rows %}
 <details class="crow">
   {% set svcs = c.services or [] %}
   <summary><span class="hide-sm cid">{{ c.id }}</span>
-    <span><b style="font-weight:500">{{ c.name }}</b>{% for u in svcs|map(attribute='scm_uri')|select|unique %}<span class="uri">SCM URI: {{ u }}</span>{% endfor %}</span>
+    <span><b style="font-weight:500">{{ c.name }}</b>{% for u in svcs|map(attribute='scm_uri')|select|unique %}<span class="uri">SCM URI: {{ u }}</span>{% endfor %}{% if c.reseller %}<span class="uri">Reseller: {{ c.reseller }}</span>{% endif %}</span>
     <span class="hide-sm cid">{% for s in svcs %}{% for sub in s.service_subscriptions or [] %}<span style="display:block">{{ sub.id }}</span>{% endfor %}{% endfor %}</span>
     <span class="hide-sm">{% if c.license_enforcement %}<span class="pill">{{ c.license_enforcement }}</span>{% endif %}</span></summary>
   <div style="padding:4px 4px 10px">
@@ -35,9 +37,9 @@
 </details>
 {% endfor %}
 {% else %}<p class="muted">No customers on this page.</p>{% endif %}
-<p>{% if p.page > 0 %}<a class="btn" href="{{ url_for('customers', page=p.page-1, size=p.size, filter=request.args.get('filter')) }}">&larr; Prev</a>{% endif %}
+<p>{% if p.page > 0 %}<a class="btn" href="{{ url_for('customers', page=p.page-1, size=p.size, filter=request.args.get('filter'), reseller=sel) }}">&larr; Prev</a>{% endif %}
 <span class="muted">Page {{ p.page }}</span>
-{% if rows %}<a class="btn" href="{{ url_for('customers', page=p.page+1, size=p.size, filter=request.args.get('filter')) }}">Next &rarr;</a>{% endif %}</p>
+{% if rows %}<a class="btn" href="{{ url_for('customers', page=p.page+1, size=p.size, filter=request.args.get('filter'), reseller=sel) }}">Next &rarr;</a>{% endif %}</p>
 </div>
 <script>
 // Subscriptions with inventory need their own SPP call per customer, so load them when a row is opened.
