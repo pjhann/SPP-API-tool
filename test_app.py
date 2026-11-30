@@ -298,6 +298,47 @@ def test_customers_filtered_by_reseller(monkeypatch):
     assert "not used together" in c.get("/customers?reseller=Elisa+Oyj&filter=name%3DX").get_data(as_text=True)
 
 
+def test_customers_page_survives_spp_failures_and_odd_paging(monkeypatch):
+    mk = lambda i: {"id": i, "name": f"Cust {i}", "partner_account": {"id": "r1"}, "services": []}
+    c = spp_stub(monkeypatch, [mk(1), mk(2), mk(3)], [{"id": "r1", "name": "Elisa Oyj"}])
+    stub, seen = a.spp.call, []
+
+    def flaky(m, p, params=None, **kw):
+        seen.append((p, params))
+        if p == "/resellers" and RESELLERS_DOWN:
+            raise a.requests.HTTPError("500")
+        if p == "/customers" and CUSTOMERS_DOWN:
+            raise a.requests.HTTPError("500")
+        return stub(m, p, params=params, **kw)
+    RESELLERS_DOWN, CUSTOMERS_DOWN = True, False
+    monkeypatch.setattr(a.spp, "call", flaky)
+    # 1) a failing reseller call is tried once, not on every view; it is retried after a minute
+    tries = lambda: sum(1 for p, _ in seen if p == "/resellers")
+    c.get("/customers"), c.get("/customers")
+    assert tries() == 1
+    a.RESELLERS["t"] -= 61
+    c.get("/customers")
+    assert tries() == 2
+    # 2) customer list down with a reseller chosen: an error, not "no customers"
+    RESELLERS_DOWN = False
+    a.RESELLERS["t"] = 0
+    CUSTOMERS_DOWN = True
+    page = c.get("/customers?reseller=Elisa+Oyj").get_data(as_text=True)
+    assert "could not be loaded from SPP" in page
+    CUSTOMERS_DOWN = False
+    a.CUSTOMERS["t"] = 0
+    # 3) page and size from the address are kept in range
+    page = c.get("/customers?reseller=Elisa+Oyj&size=-1&page=-1").get_data(as_text=True)
+    assert "Cust 1" in page and "Cust 2" not in page and "Cust 3" not in page  # page 0, size 1
+    seen.clear()
+    c.get("/customers?size=-5&page=-2")
+    assert [q for p, q in seen if p == "/customers"] == [{"page": 0, "size": 1}]
+    # 4) Next shows only when there is a next page of the reseller's customers
+    nxt = lambda url: "Next &rarr;" in c.get(url).get_data(as_text=True)
+    assert nxt("/customers?reseller=Elisa+Oyj&size=2") and not nxt("/customers?reseller=Elisa+Oyj&size=2&page=1")
+    assert not nxt("/customers?reseller=Elisa+Oyj&size=3") and not nxt("/customers?reseller=Elisa+Oyj&size=2&page=9")
+
+
 def test_csv_guard_keeps_empty_cells_empty():
     assert [a.safe(v) for v in ("", None, "ok", "=1+1", "+x", "-5", "@s", 0)] == ["", "", "ok", "'=1+1", "'+x", "'-5", "'@s", "0"]
 

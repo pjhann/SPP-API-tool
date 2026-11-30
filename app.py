@@ -410,6 +410,7 @@ def cached(cache, load):
             cache.update(load(), t=time.time())
         except (requests.RequestException, ValueError, AttributeError) as e:
             app.logger.warning("customer/reseller list reload failed: %s", e)
+            cache["t"] = time.time() - 240  # try again in a minute, not on every page view (each try can wait 15 s)
     return cache
 
 
@@ -441,19 +442,23 @@ def reseller_of(c, names):
 @app.get("/customers")
 @login_required
 def customers():
-    p = {"page": request.args.get("page", 0, int), "size": request.args.get("size", 20, int)}
+    p = {"page": max(0, request.args.get("page", 0, int)), "size": max(1, request.args.get("size", 20, int))}
     names, sel, err = reseller_names(), request.args.get("reseller", ""), None
     if sel:  # reseller filter: take the cached full list, filter and page here (SPP's own filter is not combined)
-        rows = [c for c in all_customers() if reseller_of(c, names) == sel][p["page"] * p["size"]:][:p["size"]]
+        pool = all_customers()
+        mine, start = [c for c in pool if reseller_of(c, names) == sel], p["page"] * p["size"]
+        rows, has_next = mine[start:start + p["size"]], start + p["size"] < len(mine)
+        if not pool:  # failed load, not "no customers"
+            err = "Customers could not be loaded from SPP."
     else:
         if request.args.get("filter"):
             p["filter"] = request.args["filter"]
         r = spp.call("GET", "/customers", params=p)
         rows = rows_of(r.json()) if r.ok else []
-        err = None if r.ok else f"{r.status_code} {r.text[:300]}"
+        err, has_next = None if r.ok else f"{r.status_code} {r.text[:300]}", bool(rows)
     for c in rows:
         c["reseller"] = reseller_of(c, names)
-    return render_template("customers.html", p=p, rows=rows, error=err, sel=sel,
+    return render_template("customers.html", p=p, rows=rows, error=err, sel=sel, has_next=has_next,
                            resellers=sorted(set(names.values()) | ({sel} if sel else set()), key=str.lower))
 
 
