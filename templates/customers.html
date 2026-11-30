@@ -39,7 +39,7 @@
 {% else %}<p class="muted">No customers on this page.</p>{% endif %}
 <p>{% if p.page > 0 %}<a class="btn" href="{{ url_for('customers', page=p.page-1, size=p.size, filter=request.args.get('filter'), reseller=sel) }}">&larr; Prev</a>{% endif %}
 <span class="muted">Page {{ p.page }}</span>
-{% if rows %}<a class="btn" href="{{ url_for('customers', page=p.page+1, size=p.size, filter=request.args.get('filter'), reseller=sel) }}">Next &rarr;</a>{% endif %}</p>
+{% if has_next %}<a class="btn" href="{{ url_for('customers', page=p.page+1, size=p.size, filter=request.args.get('filter'), reseller=sel) }}">Next &rarr;</a>{% endif %}</p>
 </div>
 <script>
 // Subscriptions with inventory need their own SPP call per customer, so load them when a row is opened.
