@@ -366,10 +366,10 @@ def scalar_cols(rows):
     return cols
 
 
-def all_pages(path):
+def all_pages(path, **params):
     out = []
     for page in range(1000):
-        r = spp.call("GET", path, params={"page": page, "size": 100})
+        r = spp.call("GET", path, params={"page": page, "size": 100, **params})
         r.raise_for_status()
         rows = rows_of(r.json())
         if not rows:
@@ -479,7 +479,13 @@ def customer_names_json():
 @app.get("/customers.csv")
 @login_required
 def customers_csv():
-    rows = all_pages("/customers")
+    """The customers the page is filtering for (all pages of them), or all customers when nothing is filtered."""
+    sel, text = request.args.get("reseller", ""), request.args.get("filter", "")
+    if sel:  # same rule as the page: a reseller replaces SPP's text filter
+        names = reseller_names()
+        rows = [c for c in all_pages("/customers") if reseller_of(c, names) == sel]
+    else:
+        rows = all_pages("/customers", **({"filter": text} if text else {}))
     return csv_response(rows, scalar_cols(rows), "customers.csv")
 
 
