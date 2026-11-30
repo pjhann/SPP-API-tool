@@ -2,6 +2,7 @@ import os
 import tempfile
 os.environ.update(SECRET_KEY="x", APP_USER="u", APP_PASSWORD="p", SPP_ACCOUNT_ID="123", SPP_CLIENT_ID="i",
                   SPP_CLIENT_SECRET="s", COOKIE_SECURE="0", SETTINGS_FILE=os.path.join(tempfile.mkdtemp(), "settings.json"))
+import csv
 import io
 import json
 import pytest
@@ -297,9 +298,14 @@ def test_customers_filtered_by_reseller(monkeypatch):
     assert "not used together" in c.get("/customers?reseller=Elisa+Oyj&filter=name%3DX").get_data(as_text=True)
 
 
+def test_csv_guard_keeps_empty_cells_empty():
+    assert [a.safe(v) for v in ("", None, "ok", "=1+1", "+x", "-5", "@s", 0)] == ["", "", "ok", "'=1+1", "'+x", "'-5", "'@s", "0"]
+
+
 def test_customers_csv_follows_the_filters(monkeypatch):
     mk = lambda i, pa: {"id": i, "name": f"Cust {i}", "partner_account": pa, "services": []}
     cust = [mk(1, {"id": "r1"}), mk(2, {"id": "123"}), mk(3, {"id": "r1"})]
+    cust[0]["services"] = [{"scm_uri": "uri-a"}, {"scm_uri": "uri-a"}, {"scm_uri": "uri-b"}, {}]
     c = spp_stub(monkeypatch, cust, [{"id": "r1", "name": "Elisa Oyj"}])
     stub, seen = a.spp.call, []
     monkeypatch.setattr(a.spp, "call", lambda m, p, params=None, **kw: seen.append(params) or stub(m, p, params=params, **kw))
@@ -307,6 +313,8 @@ def test_customers_csv_follows_the_filters(monkeypatch):
     assert all(f"Cust {i}" in csv_of("/customers.csv") for i in (1, 2, 3))  # nothing filtered: all customers
     out = csv_of("/customers.csv?reseller=Elisa+Oyj")  # all pages of the reseller's customers, not only the shown page
     assert "Cust 1" in out and "Cust 3" in out and "Cust 2" not in out
+    table = list(csv.DictReader(io.StringIO(csv_of("/customers.csv"))))  # SCM URI column: unique, joined, "" if none
+    assert [r["scm_uri"] for r in table] == ["uri-a; uri-b", "", ""]
     seen.clear()
     csv_of("/customers.csv?filter=name%3DAcme")  # the text filter goes to SPP
     assert seen and all(x.get("filter") == "name=Acme" for x in seen)

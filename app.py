@@ -380,7 +380,7 @@ def all_pages(path, **params):
 
 def safe(v):  # stop spreadsheet formula injection from API/CSV data
     v = "" if v is None else str(v)
-    return "'" + v if v[:1] in "=+-@" else v
+    return "'" + v if v and v[0] in "=+-@" else v  # "" is "in" any string, so test v first
 
 
 def csv_response(rows, cols, name):
@@ -486,6 +486,8 @@ def customers_csv():
         rows = [c for c in all_pages("/customers") if reseller_of(c, names) == sel]
     else:
         rows = all_pages("/customers", **({"filter": text} if text else {}))
+    for c in rows:  # nested under services, so it would not be a CSV column by itself
+        c["scm_uri"] = "; ".join(dict.fromkeys(s["scm_uri"] for s in c.get("services") or [] if s.get("scm_uri")))
     return csv_response(rows, scalar_cols(rows), "customers.csv")
 
 
