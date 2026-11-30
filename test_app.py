@@ -297,6 +297,24 @@ def test_customers_filtered_by_reseller(monkeypatch):
     assert "not used together" in c.get("/customers?reseller=Elisa+Oyj&filter=name%3DX").get_data(as_text=True)
 
 
+def test_customers_csv_follows_the_filters(monkeypatch):
+    mk = lambda i, pa: {"id": i, "name": f"Cust {i}", "partner_account": pa, "services": []}
+    cust = [mk(1, {"id": "r1"}), mk(2, {"id": "123"}), mk(3, {"id": "r1"})]
+    c = spp_stub(monkeypatch, cust, [{"id": "r1", "name": "Elisa Oyj"}])
+    stub, seen = a.spp.call, []
+    monkeypatch.setattr(a.spp, "call", lambda m, p, params=None, **kw: seen.append(params) or stub(m, p, params=params, **kw))
+    csv_of = lambda url: c.get(url).get_data(as_text=True)
+    assert all(f"Cust {i}" in csv_of("/customers.csv") for i in (1, 2, 3))  # nothing filtered: all customers
+    out = csv_of("/customers.csv?reseller=Elisa+Oyj")  # all pages of the reseller's customers, not only the shown page
+    assert "Cust 1" in out and "Cust 3" in out and "Cust 2" not in out
+    seen.clear()
+    csv_of("/customers.csv?filter=name%3DAcme")  # the text filter goes to SPP
+    assert seen and all(x.get("filter") == "name=Acme" for x in seen)
+    page = c.get("/customers?reseller=Elisa+Oyj").get_data(as_text=True)  # the button follows the page's filters
+    assert "Download filtered as CSV" in page and "/customers.csv?reseller=Elisa+Oyj" in page
+    assert "Download all as CSV" in c.get("/customers").get_data(as_text=True)
+
+
 def test_subscription_recap_and_inventory_csv(monkeypatch, tmp_path):
     monkeypatch.setattr(a, "SETTINGS_FILE", str(tmp_path / "settings.json"))
     monkeypatch.setattr(a.spp, "call", lambda m, p, **kw: FakeResp())

@@ -18,7 +18,7 @@
 <label>Filter<input name="filter" value="{{ request.args.get('filter','') }}" placeholder="key=value, e.g. name=Acme"></label>
 <label>Reseller<select name="reseller"><option value="">All resellers</option>{% for r in resellers %}<option {{ 'selected' if r == sel }}>{{ r }}</option>{% endfor %}</select></label>
 <label>Page size<input name="size" type="number" min="1" value="{{ p.size }}" style="width:7em"></label>
-<button class="dark">Search</button> <a class="btn" href="{{ url_for('customers_csv') }}">Download all as CSV</a>
+<button class="dark">Search</button> <a class="btn" href="{{ url_for('customers_csv', reseller=sel or None, filter=request.args.get('filter') or None) }}">{{ 'Download filtered as CSV' if sel or request.args.get('filter') else 'Download all as CSV' }}</a>
 </form>
 {% if error %}<div class="note err">{{ error }}</div>{% endif %}
 {% if sel and request.args.get('filter') %}<div class="note warn">The text filter is not used together with a reseller. Choose "All resellers" to use it.</div>{% endif %}
