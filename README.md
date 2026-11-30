@@ -11,7 +11,7 @@ Requires Docker Desktop. From this folder:
 docker compose up -d --build
 ```
 
-Open http://localhost:8000. The app only listens on this computer (127.0.0.1). To reach it from other
+Open http://localhost:8100. The app only listens on this computer (127.0.0.1). To reach it from other
 machines, put an HTTPS reverse proxy in front of it (and limit login attempts there, e.g. nginx `limit_req`),
 or keep it behind the VPN.
 
