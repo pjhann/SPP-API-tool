@@ -9,3 +9,9 @@ services:
     volumes:
       - ./data:/app/data  # settings, users, secret key, issuance data, order log
     restart: unless-stopped
+    networks:
+      - spp-network  # shared with Nginx Proxy Manager; create it once: docker network create spp-network
+
+networks:
+  spp-network:
+    external: true
