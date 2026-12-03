@@ -525,3 +525,19 @@ def test_csv_without_required_column_gives_one_clear_error(monkeypatch):
         s["csrf"] = "t"
     page = c.post("/bulk/subscriptions/preview", data={"csrf": "t", "file": (io.BytesIO(b"id;term\n7;ONE_YEAR\n"), "a.csv")}, follow_redirects=True).get_data(as_text=True)
     assert "no column named customer_id" in page and "Columns found: id, term" in page
+
+
+def test_subscriptions_csv_template_downloads_and_uploads_cleanly(monkeypatch):
+    monkeypatch.setattr(a.spp, "call", lambda *x, **k: FakeResp())
+    c = a.app.test_client()
+    with c.session_transaction() as s:
+        s["csrf"] = "t"
+    c.post("/login", data={"user": "u", "password": "p", "csrf": "t"})
+    with c.session_transaction() as s:
+        s["csrf"] = "t"
+    assert "Download CSV template" in c.get("/bulk/subscriptions").get_data(as_text=True)
+    r = c.get("/bulk/subscriptions/template.csv")
+    assert r.mimetype == "text/csv" and r.headers["Content-Disposition"].endswith("subscriptions_template.csv")
+    cols, rows = a.read_csv(r.data)
+    jobs, errs = a.parse_subs(rows)
+    assert cols[0] == "customer_id" and len(jobs) == 1 and not errs  # the template itself passes the importer's checks
