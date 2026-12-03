@@ -1089,6 +1089,15 @@ def bulk_results(token):
 INVENTORY_TEMPLATE_PRODUCTS = ["PUB_SSL_OV_SDC", "PUB_SSL_OV_MDC2", "PUB_SSL_OV_MDC", "PUB_SSL_OV_MDC4", "PUB_SSL_OV_WC"]
 
 
+@app.get("/bulk/subscriptions/template.csv")
+@login_required
+def subscriptions_template():
+    cols = ["customer_id", "term", "autorenew", "plan", "start_date", "reference_id", "eula_recipient_email"]
+    ex = {"customer_id": "12345", "term": "ONE_YEAR", "autorenew": "true", "plan": next(iter(PLANS)),
+          "start_date": "2026-12-01", "reference_id": "PO-1001", "eula_recipient_email": "name@example.com"}
+    return csv_response([ex], cols, "subscriptions_template.csv")
+
+
 @app.get("/bulk/results/<token>/inventory.csv")
 @login_required
 def bulk_inventory_template(token):
