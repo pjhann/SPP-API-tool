@@ -5,7 +5,14 @@ subscriptions, add inventory (from a form or CSV), and build a priced issuance r
 
 ## Run it
 
-Requires Docker Desktop. From this folder:
+Requires Docker Desktop. The app joins a Docker network named `spp-network`, which Nginx Proxy Manager (NPM)
+joins too. Create it once:
+
+```bash
+docker network create spp-network
+```
+
+Then, from this folder:
 
 ```bash
 docker compose up -d --build
@@ -14,6 +21,11 @@ docker compose up -d --build
 Open http://localhost:8100. The app only listens on this computer (127.0.0.1). To reach it from other
 machines, put an HTTPS reverse proxy in front of it (and limit login attempts there, e.g. nginx `limit_req`),
 or keep it behind the VPN.
+
+**With NPM:** add `spp-network` to NPM's compose file (`networks: [default, spp-network]`, and under `networks:`
+`spp-network: {external: true}`), then make a proxy host with Forward Hostname `spp-tool`, port `8100`, scheme
+`http`. In its Advanced tab set `proxy_read_timeout 900s;`, `proxy_send_timeout 900s;` and
+`client_max_body_size 32m;` (long CSV orders, Excel uploads).
 
 **First login:** if no user has been saved yet, log in as `admin` / `admin` (or `APP_USER` / `APP_PASSWORD`
 from `.env`) and set a new password straight away. Every account must set its own password at its first login.

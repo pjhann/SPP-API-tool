@@ -501,3 +501,27 @@ def test_big_csv_rejected_before_reading_and_logins_expire(monkeypatch):
     r = c.post("/login", data={"csrf": "t", "user": "u", "password": "p"})
     cookie = r.headers["Set-Cookie"]
     assert r.status_code == 302 and "Expires=" in cookie and a.app.permanent_session_lifetime.total_seconds() == 8 * 3600
+
+
+@pytest.mark.parametrize("raw", [
+    b"customer_id;term\n7;ONE_YEAR\n",                       # Excel with Finnish settings
+    b"customer_id\tterm\n7\tONE_YEAR\n",                     # tab separated
+    b"\xef\xbb\xbfcustomer_id,term\n7,ONE_YEAR\n",           # UTF-8 with BOM
+    b"Customer ID , Term\n7,ONE_YEAR\n",                     # headers with spaces and capitals
+    b"customer_id;term;note\n7;ONE_YEAR;t\xe4m\xe4\n",       # Windows-1252 (umlauts)
+])
+def test_read_csv_accepts_other_peoples_files(raw):
+    cols, rows = a.read_csv(raw)
+    assert cols[:2] == ["customer_id", "term"] and rows[0]["customer_id"] == "7" and rows[0]["term"] == "ONE_YEAR"
+
+
+def test_csv_without_required_column_gives_one_clear_error(monkeypatch):
+    monkeypatch.setattr(a.spp, "call", lambda *x, **k: FakeResp())
+    c = a.app.test_client()
+    with c.session_transaction() as s:
+        s["csrf"] = "t"
+    c.post("/login", data={"user": "u", "password": "p", "csrf": "t"})
+    with c.session_transaction() as s:
+        s["csrf"] = "t"
+    page = c.post("/bulk/subscriptions/preview", data={"csrf": "t", "file": (io.BytesIO(b"id;term\n7;ONE_YEAR\n"), "a.csv")}, follow_redirects=True).get_data(as_text=True)
+    assert "no column named customer_id" in page and "Columns found: id, term" in page
