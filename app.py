@@ -968,6 +968,21 @@ def add_prices(jobs):
             j["price_error"] = f"Could not get the price: {e}"
 
 
+CSV_REQUIRED = {"subscriptions": ["customer_id"], "inventory": ["customer_id", "subscription_id", "product", "quantity"]}
+
+
+def read_csv(raw):
+    """(column names, rows) of an uploaded CSV. Other people's Excel saves ';' (Finnish settings) or tab separated
+    files, Windows-1252 text and headers like "Customer ID": find the separator, fall back to cp1252, normalise names."""
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252", errors="replace")
+    rd = csv.DictReader(io.StringIO(text), delimiter=max(",;\t", key=text.split("\n", 1)[0].count))
+    cols = rd.fieldnames = [re.sub(r"[\s\-]+", "_", (h or "").strip().lower()) for h in rd.fieldnames or []]
+    return cols, [{k: (v or "").strip() for k, v in r.items() if k} for r in rd]
+
+
 @app.get("/bulk/<kind>")
 @login_required
 def bulk_form(kind):
@@ -985,11 +1000,11 @@ def bulk_preview(kind):
     if f and f.filename and (request.content_length or 0) > MAX_CSV_BYTES:  # the app-wide limit is 32 MB for Excel
         return render_template("bulk.html", kind=kind, error=f"CSV files can be at most {MAX_CSV_BYTES // 1024 // 1024} MB.")
     if f and f.filename:
-        try:
-            text = f.read().decode("utf-8-sig")
-        except UnicodeDecodeError:
-            abort(400)
-        rows = [{k.strip().lower(): (v or "").strip() for k, v in r.items() if k} for r in csv.DictReader(io.StringIO(text))]
+        cols, rows = read_csv(f.read())
+        missing = [c for c in CSV_REQUIRED[kind] if c not in cols]
+        if missing:  # say what the file has, instead of one "customer_id missing" per row
+            return render_template("bulk.html", kind=kind, error=f"The file has no column named {', '.join(missing)}. "
+                                   f"Columns found: {', '.join(cols) or '(none)'}. Check the first line (header) of the file.")
     elif kind == "subscriptions":  # up to MAX_FORM_SUBS orders typed into the form, one value per field each
         cols = {k: form.getlist(k) for k in ("customer_id", *SUB_FIELDS)}
         n = len(cols["customer_id"])

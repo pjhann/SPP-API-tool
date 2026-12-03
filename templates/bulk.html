@@ -192,6 +192,7 @@ button:disabled{opacity:.4;cursor:not-allowed}[hidden]{display:none!important}
   <p>CSV columns: <code>customer_id</code>, <code>subscription_id</code>, <code>product</code>, <code>quantity</code> (required), optional <code>term</code>, <code>start_date</code>, <code>reference_id</code>.
   One row per product. Rows with the same customer, subscription, term, start date and reference are sent as one order.</p>
   {% endif %}
+  <p class="muted" style="font-size:12px">Separator: comma, semicolon or tab. Header names are not case sensitive and a space counts as an underscore.</p>
   <form method="post" action="{{ url_for('bulk_preview', kind=kind) }}" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="file" name="file" accept=".csv" required> <button class="dark">Review upload</button></form>
