@@ -4,7 +4,10 @@
 <div class="sub-box">
   <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
     <b style="font-weight:600">Subscription {{ sub.id }}</b>
-    {% if sub.state %}<span class="pill {{ 'ok' if sub.state == 'ACTIVE' else 'warn' if sub.state == 'SUSPENDED' else 'err' }}">{{ sub.state }}</span>{% endif %}
+    <span style="display:flex;align-items:center;gap:8px">
+      <a class="btn" style="padding:6px 14px;font-size:13px" href="{{ url_for('bulk_form', kind='inventory', customer_id=cid, subscription_id=sub.id) }}">Add inventory</a>
+      {% if sub.state %}<span class="pill {{ 'ok' if sub.state == 'ACTIVE' else 'warn' if sub.state == 'SUSPENDED' else 'err' }}">{{ sub.state }}</span>{% endif %}
+    </span>
   </div>
   <p class="muted" style="margin:6px 0 10px;font-size:13px">
     {{ (sub.current_plan or {}).plan or '' }}{% if sub.term %} · {{ sub.term }}{% endif %}
