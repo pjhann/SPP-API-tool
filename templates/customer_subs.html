@@ -10,9 +10,9 @@
     </span>
   </div>
   <p class="muted" style="margin:6px 0 10px;font-size:13px">
-    {{ (sub.current_plan or {}).plan or '' }}{% if sub.term %} · {{ sub.term }}{% endif %}
+    {{ (sub.current_plan or {}).plan|label if (sub.current_plan or {}).plan else '' }}{% if sub.term %} · {{ sub.term|label }}{% endif %}
     {% if sub.start_date %} · {{ sub.start_date[:10] }} → {{ (sub.end_date or '')[:10] }}{% endif %}
-    · Auto-renew {{ 'on' if sub.autorenew else 'off' }}
+    · Auto-renew {{ 'Yes' if sub.autorenew else 'No' }}
     {% if (sub.details or {}).scm_uri %} · <span style="word-break:break-all">{{ sub.details.scm_uri }}</span>{% endif %}</p>
   {% if sub.inventory %}
   <div class="tbl"><table><tr><th>Product</th><th style="text-align:right">This term</th><th style="text-align:right">Next term</th></tr>
