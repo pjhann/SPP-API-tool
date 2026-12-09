@@ -817,8 +817,7 @@ def forecast_cached():
     try:
         with open(forecast_file(), encoding="utf-8") as f:
             fc = json.load(f)
-        datetime.fromisoformat(fc["updated"])
-        return fc
+        return fc if datetime.fromisoformat(fc["updated"]).tzinfo else None  # naive time: cannot age it, so no cache
     except (OSError, ValueError, KeyError, TypeError):
         return None
 

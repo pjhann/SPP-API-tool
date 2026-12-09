@@ -679,6 +679,9 @@ def test_dashboard_future_estimate_expires_after_24h(monkeypatch, tmp_path):
         calls.clear()
         c.get("/dashboard?forecast=1")
         assert bool(calls) == reload and (json.loads(f.read_text())["updated"] > old) == reload
+    f.write_text(json.dumps({"updated": "2099-01-01T00:00:00", "views": {}, "missing": 0, "cur": "EUR", "warn": []}))
+    calls.clear()
+    assert c.get("/dashboard?forecast=1").status_code == 200 and calls  # no timezone: treated as no cache, not a crash
 
 
 def test_dashboard_future_estimate_refresh(monkeypatch, tmp_path):
