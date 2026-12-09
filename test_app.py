@@ -576,3 +576,73 @@ def test_subscription_form_labels_and_defaults(monkeypatch):
 def test_login_page_has_icon():
     r = a.app.test_client().get("/login")
     assert r.status_code == 200 and b'rel="icon"' in r.data and b"data:image/svg+xml" in r.data
+
+
+def test_future_estimate_groups_filters_and_prices():
+    from datetime import datetime, timezone
+    now = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    sub = lambda end, inv, **kw: {"state": "ACTIVE", "autorenew": True, "end_date": end, "items_as_list": inv, **kw}
+    custs = [{"id": 1, "name": "Acme"}, {"id": 2, "name": "kesko corporation"}]
+    subs = {1: [sub("2027-02-15T00:00:00Z", [{"product": "A", "future_total": 3}]),
+                sub("2027-03-01T00:00:00Z", [{"product": "A", "future_total": "2"}, {"product": "NOPRICE", "future_total": 5}]),
+                sub("2027-08-01T00:00:00Z", [{"product": "A", "future_total": 1}], autorenew=False),
+                sub("2027-08-01T00:00:00Z", [{"product": "A", "future_total": 1}], state="SUSPENDED"),
+                sub("2026-11-01T00:00:00Z", [{"product": "A", "future_total": 1}]),
+                sub("not a date", [{"product": "A", "future_total": 1}]),
+                sub("2027-08-01T00:00:00Z", [{"product": "A", "future_total": 0}, {"product": "A"}, {"product": "A", "future_total": "x"}]),
+                sub("2028-01-10T00:00:00Z", None, items={"children": [{"children": [{"product": "A", "future_total": 1}]}]})],
+            2: [sub("2027-02-20T00:00:00Z", [{"product": "A", "future_total": 1}])]}
+    table = {"perushinnasto": {"A": 10.0}, "kesko corporation": {"A": 7.0}}
+    views, missing = a.future_estimate(custs, subs, table, ["Kesko Corporation"], now)
+    assert views["month"] == [("2027-02", 2, 37.0), ("2027-03", 1, 20.0), ("2028-01", 1, 10.0)]  # Kesko: own list, 1 x 7
+    assert views["quarter"] == [("2027 Q1", 3, 57.0), ("2028 Q1", 1, 10.0)]
+    assert views["year"] == [("2027", 3, 57.0), ("2028", 1, 10.0)]
+    assert missing == 1
+    one, _ = a.future_estimate(custs[:1], {1: subs[1][:1]}, table, [], now)
+    assert (one["month"], one["quarter"], one["year"]) == ([("2027-02", 1, 30.0)], [("2027 Q1", 1, 30.0)], [("2027", 1, 30.0)])
+
+
+def forecast_client(monkeypatch, pricing, fail=False):
+    monkeypatch.setattr(a, "SETTINGS", {"pricing": pricing})
+    calls = []
+
+    class R:
+        ok, status_code, text = True, 200, ""
+        def __init__(self, body): self.body = body
+        def raise_for_status(self): pass
+        def json(self): return self.body
+    def call(m, p, params=None, **kw):
+        calls.append(p)
+        if fail:
+            raise a.requests.ConnectionError("down")
+        if p == "/customers":
+            return R([{"id": 7, "name": "Acme"}] if (params or {}).get("page") == 0 else [])
+        if p == "/pricelist/pl1":
+            return R({"name": "Base", "currency": "EUR", "term_items": [{"term": "ONE_YEAR", "items_as_list": [{"product": "A", "price": "10"}]}]})
+        assert p == "/customers/7/servicesubscriptions"
+        return R([{"state": "ACTIVE", "autorenew": True, "end_date": "2099-02-15T00:00:00Z", "items_as_list": [{"product": "A", "future_total": 3}]}])
+    monkeypatch.setattr(a.spp, "call", call)
+    c = a.app.test_client()
+    with c.session_transaction() as s:
+        s["user"] = "u"
+    return c, calls
+
+
+def test_dashboard_future_estimate_card(monkeypatch):
+    c, calls = forecast_client(monkeypatch, {"own_account": "Mintly Oy", "base": "pl1", "reseller": "", "special": []})
+    page = c.get("/dashboard").get_data(as_text=True)
+    assert "Future income estimate" in page and "Load estimate" in page and 'id="fv-month"' not in page and not calls
+    page = c.get("/dashboard?forecast=1").get_data(as_text=True)
+    assert "<td>2099-02</td>" in page and "<td>2099 Q1</td>" in page and "30,00" in page and "<td>EUR</td>" in page
+    assert 'id="fv-month" value="month" checked' in page and "Load estimate" not in page
+    assert "Perushinnasto" not in page and "Jälleenmyyjä" not in page  # reseller list unset: its warning is hidden
+    c, _ = forecast_client(monkeypatch, {"own_account": "Mintly Oy", "base": "", "reseller": "", "special": []})
+    page = c.get("/dashboard?forecast=1").get_data(as_text=True)
+    assert "No price list is chosen for &#39;Perushinnasto&#39;" in page and "Jälleenmyyjä" not in page
+    assert "1 product had no price" in page
+
+
+def test_dashboard_future_estimate_survives_spp_failure(monkeypatch):
+    c, calls = forecast_client(monkeypatch, {"own_account": "Mintly Oy", "base": "pl1", "reseller": "", "special": []}, fail=True)
+    r = c.get("/dashboard?forecast=1")
+    assert r.status_code == 200 and "could not be loaded from SPP" in r.get_data(as_text=True) and calls

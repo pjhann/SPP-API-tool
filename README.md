@@ -36,6 +36,10 @@ from `.env`) and set a new password straight away. Every account must set its ow
 **Then, as admin:** Settings → enter the SPP partner account ID, API client ID and secret, Test connection,
 Save. For the issuance report, map the price groups to SPP price lists under Settings → Issuance report pricing.
 
+**Future income estimate:** on the Dashboard, "Load estimate" counts active auto-renewing subscriptions by end
+date (month, quarter, year), priced as inventory held for the next term x the ONE_YEAR list price. It uses the same
+Settings price mapping: a special customer's list, otherwise the base list.
+
 ## Configuration
 
 Everything is optional; see `.env.example`. Copy it to `.env` only if you need a value. Never commit `.env`

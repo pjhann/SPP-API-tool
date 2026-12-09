@@ -751,13 +751,64 @@ def leaves(tree):
         yield from (leaves(c) if c.get("children") else [c])
 
 
+def future_estimate(customers, subs, table, special, now):
+    """Renewal income of active auto-renewing subscriptions by end_date: {"month"|"quarter"|"year": [(period, subs, amount)]},
+    plus how many products had no price. subs: {customer id: [subscription]}; price = future_total x list price."""
+    views, missing = {"month": {}, "quarter": {}, "year": {}}, 0
+    for c in customers:
+        group = issuance.price_group(c.get("name"), "", special, "").lower()
+        for s in subs.get(c.get("id")) or []:
+            try:
+                end = datetime.fromisoformat(s.get("end_date"))
+            except (TypeError, ValueError):
+                continue
+            end = end if end.tzinfo else end.replace(tzinfo=timezone.utc)
+            if s.get("state") != "ACTIVE" or s.get("autorenew") is not True or end <= now:
+                continue
+            items = [(i.get("product"), num(i.get("future_total")))
+                     for i in s.get("items_as_list") or [x for x in leaves(s.get("items")) if x.get("product")]]
+            items = [(p, n) for p, n in items if n and n > 0]
+            if not items:
+                continue
+            amount = 0.0
+            for p, n in items:
+                price = table.get(group, {}).get(p)
+                missing += price is None
+                amount += n * (price or 0)
+            for view, key in (("month", f"{end:%Y-%m}"), ("quarter", f"{end.year} Q{(end.month - 1) // 3 + 1}"),
+                              ("year", str(end.year))):
+                cnt, amt = views[view].get(key, (0, 0.0))
+                views[view][key] = (cnt + 1, amt + amount)
+    return {v: [(k, *d[k]) for k in sorted(d)] for v, d in views.items()}, missing
+
+
+def load_forecast():
+    """Everything the dashboard estimate card shows; reads every customer's subscriptions from SPP."""
+    try:
+        customers = all_pages("/customers")
+        subs = {}
+        for c in customers:
+            r = spp.call("GET", f"/customers/{quote(str(c.get('id')), safe='')}/servicesubscriptions")
+            r.raise_for_status()
+            subs[c.get("id")] = rows_of(r.json())
+        cfg = pricing()
+        table, cur, warn = load_prices(cfg)
+    except (requests.RequestException, ValueError) as e:
+        app.logger.warning("future estimate failed: %s", e)
+        return {"error": "The estimate could not be loaded from SPP. Check the connection in Settings and try again."}
+    views, missing = future_estimate(customers, subs, table, [s["name"] for s in cfg["special"]], datetime.now(timezone.utc))
+    return {"views": views, "missing": missing, "cur": cur,
+            "warn": [w for w in warn if f"'{issuance.RESELLER_GROUP}'" not in w and f"({issuance.RESELLER_GROUP})" not in w]}
+
+
 @app.get("/dashboard")
 @login_required
 def dashboard():
     rep, ic = issuance_data(), request.args.get("ic", "")
     monthly = monthly_issued(rep["rows"], ic) if rep else []
     custs = sorted({str(r.get("customer_name")) for r in rep["rows"] if r.get("customer_name")}, key=str.lower) if rep else []
-    return render_template("dashboard.html", rep=rep, monthly=monthly, ic=ic, custs=custs)
+    fc = load_forecast() if request.args.get("forecast") else None
+    return render_template("dashboard.html", rep=rep, monthly=monthly, ic=ic, custs=custs, fc=fc)
 
 
 # ---------- bulk ----------
