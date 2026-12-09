@@ -12,6 +12,13 @@
 .mbar:hover .peak,.mbar:focus .peak{opacity:0}
 .mlabels{display:grid;grid-template-columns:repeat({{ monthly|length or 1 }},minmax(0,1fr));gap:2px;font-size:11px;color:var(--muted);text-align:center;margin-top:6px}
 .mlabels b{display:block;font-weight:500;color:var(--ink)}
+.seg{display:inline-flex;background:var(--soft);border-radius:999px;padding:3px;margin:0 0 12px}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label{margin:0;padding:7px 14px;border-radius:999px;color:var(--ink);font-size:13px;cursor:pointer;display:block}
+.seg input:checked+label{background:var(--ink);color:#fff}
+.seg input:focus-visible+label{outline:2px solid var(--lav)}
+.fview{display:none}
+.fc:has(#fv-month:checked) .fv-month,.fc:has(#fv-quarter:checked) .fv-quarter,.fc:has(#fv-year:checked) .fv-year{display:block}
 </style>
 {% if rep and monthly %}{% set names = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'] %}
 {% set last = monthly[-1] %}{% set busiest = monthly|sort(attribute=1)|last %}
@@ -54,6 +61,29 @@
     {% for m, c in monthly|reverse %}<tr><td>{{ names[m[5:7]|int - 1] }} {{ m[:4] }}</td><td style="text-align:right">{{ c }}</td></tr>{% endfor %}</table></div>
   </details>
   <p class="muted" style="font-size:12px;margin:10px 0 0">From the saved issuance data ({{ rep.name }}), counted by issue date, whatever the certificate's status now.</p>
+  {% endif %}
+</div>
+<div class="card fc">
+  <h2 style="margin-bottom:4px">Future income estimate</h2>
+  {% if not fc %}
+  <form method="get" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0">
+    <p class="muted" style="margin:0">Renewal income by subscription end date. Reads every customer from SPP, so it can take a while.</p>
+    <input type="hidden" name="forecast" value="1"><button class="dark">Load estimate</button>
+  </form>
+  {% elif fc.error %}
+  <div class="note err" style="margin-top:14px">{{ fc.error }}</div>
+  {% else %}
+  {% for w in fc.warn %}<div class="note warn" style="margin:10px 0">{{ w }}</div>{% endfor %}
+  {% if fc.missing %}<div class="note warn" style="margin:10px 0">{{ fc.missing }} product{{ 's' if fc.missing != 1 }} had no price and add 0 to the estimate.</div>{% endif %}
+  <div class="seg" role="radiogroup" aria-label="Period" style="margin-top:10px">
+    {% for v in ('month', 'quarter', 'year') %}<input type="radio" name="fview" id="fv-{{ v }}" value="{{ v }}"{{ ' checked' if loop.first }}><label for="fv-{{ v }}">{{ v|capitalize }}</label>{% endfor %}
+  </div>
+  {% for v in ('month', 'quarter', 'year') %}
+  <div class="tbl fview fv-{{ v }}"><table><tr><th>Period</th><th style="text-align:right">Renewing subscriptions</th><th style="text-align:right">Estimated amount</th><th>Currency</th></tr>
+  {% for p, n, amt in fc.views[v] %}<tr><td>{{ p }}</td><td style="text-align:right">{{ n }}</td><td style="text-align:right">{{ amt|money }}</td><td>{{ fc.cur }}</td></tr>
+  {% else %}<tr><td colspan="4" class="muted">No active auto-renewing subscriptions with inventory for the next term.</td></tr>{% endfor %}</table></div>
+  {% endfor %}
+  <p class="muted" style="font-size:12px;margin:10px 0 0">Active auto-renewing subscriptions, inventory held for the next term x ONE_YEAR list price.</p>
   {% endif %}
 </div>
 <div class="card">
