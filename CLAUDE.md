@@ -42,3 +42,20 @@ from Sectigo's Excel export, users with admin/user roles. See `README.md` for ru
   password at first login; sessions expire after 8 h; certificates are always verified (no SSL override).
 - The app listens on 127.0.0.1 only; HTTPS comes from Nginx Proxy Manager in front (proxy_read_timeout 900s).
   App and NPM share the external Docker network `spp-network` (`docker network create spp-network`); NPM target `spp-tool:8100`.
+
+## Setup and dev server (for agents and fresh checkouts)
+- Fresh checkout: `pip install -r requirements-dev.txt`. No env files are needed; `data/` is created on first start.
+- Dev server on a given port: `python3 -m flask --app app run --port <port>` (log in as `admin` / `admin`, then set a password).
+- Validation: `python3 -m pytest -q` (same as `factory/checks.sh`).
+
+## Software factory
+
+`/factory run` builds every open GitHub issue labeled `factory` through
+intake → spec → build → gate → review → approve, one PR per issue. State is in
+`factory/jobs/` (gitignored); `factory/bin/job` is its only writer. Checks:
+`factory/checks.sh`. Dashboard: `cd factory && python3 -m http.server`, then
+open http://localhost:8000/dashboard.html.
+
+Each job works in its own git worktree, a full checkout of the repo at
+`.worktrees/<job-id>` (gitignored). A tool run from the repo root that doesn't
+read `.gitignore` sees those copies too; exclude `.worktrees/` in its config.
