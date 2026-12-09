@@ -234,8 +234,8 @@ def test_orders_are_logged_with_customer_name(monkeypatch, tmp_path):
     assert log[0]["body"]["plan"] == "ENTERPRISE_NO_CLM" and "customer_name" not in log[0]["body"]
 
 
-def spp_stub(monkeypatch, cust, resellers, subs=None):
-    """Real customer/reseller lookups on top of a fake SPP; caches emptied."""
+def spp_stub(monkeypatch, cust, resellers, subs=None, lists=None, paths=None):
+    """Real customer/reseller lookups on top of a fake SPP; caches emptied. Calls are recorded in paths."""
     monkeypatch.undo()  # drop the autouse stubs
     monkeypatch.setattr(a, "must_change", lambda name: False)
     monkeypatch.setattr(a, "CUSTOMERS", {"t": 0, "rows": [], "names": {}})
@@ -248,6 +248,10 @@ def spp_stub(monkeypatch, cust, resellers, subs=None):
         def json(self): return self.body
     def call(m, p, params=None, **kw):
         page = (params or {}).get("page", 0)
+        if paths is not None:
+            paths.append((m, p))
+        if p == "/pricelist" and lists is not None:
+            return R(lists if page == 0 else [])
         if p == "/customers":
             return R(cust if page == 0 else [])
         if p == "/resellers":
@@ -294,6 +298,27 @@ def test_add_inventory_shortcut(monkeypatch):
     r = c.get("/bulk/inventory")
     assert r.status_code == 200 and 'required value=""' in r.get_data(as_text=True)
     assert 'value="7"' not in c.get("/bulk/subscriptions?customer_id=7").get_data(as_text=True)
+
+
+def test_subscription_price_list(monkeypatch):
+    subs = [{"id": "sub-1", "price_list": {"id": "pl-1"}}, {"id": "sub-2", "price_list_id": "pl-9"},
+            {"id": "sub-3", "price_list": {"name": "Named <b>"}}]
+    paths = []
+    c = spp_stub(monkeypatch, [{"id": 7, "name": "Acme Oy", "services": []}], [], subs,
+                 [{"id": "pl-1", "name": "Base EUR"}], paths)
+    part = c.get("/customers/7/subscriptions").get_data(as_text=True)
+    assert "Price list: Base EUR" in part and "Price list: pl-9" in part and "Price list: Named &lt;b&gt;" in part
+    assert all(m == "GET" for m, _ in paths) and paths.count(("GET", "/pricelist")) == 2  # one list read: page 0 + empty page 1
+    paths.clear()
+    subs[:] = [{"id": "sub-4"}]
+    part = c.get("/customers/7/subscriptions").get_data(as_text=True)
+    assert "Price list: —" in part and ("GET", "/pricelist") not in paths
+    c.get("/customers")
+    assert ("GET", "/pricelist") not in paths
+    monkeypatch.setattr(a, "price_lists", lambda: None)
+    subs[:] = [{"id": "sub-1", "price_list": "pl-1"}]
+    r = c.get("/customers/7/subscriptions")
+    assert r.status_code == 200 and "Price list: pl-1" in r.get_data(as_text=True)
 
 
 def test_customers_filtered_by_reseller(monkeypatch):

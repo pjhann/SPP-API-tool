@@ -472,7 +472,20 @@ def customer_subscriptions(cid):
     subs = rows_of(r.json())
     for s in subs:  # inventory comes as items_as_list (documented) or as a product tree under items (as SPP returns it)
         s["inventory"] = s.get("items_as_list") or [x for x in leaves(s.get("items")) if x.get("product")]
+    refs = [price_list_ref(s) for s in subs]
+    names = {x["id"]: x["name"] for x in (price_lists() or [])} if any(refs) else {}
+    for s, ref in zip(subs, refs):
+        pl = s.get("price_list") if isinstance(s.get("price_list"), dict) else {}
+        s["price_list"] = names.get(ref) or pl.get("name") or ref
     return render_template("customer_subs.html", subs=subs, cid=cid)
+
+
+def price_list_ref(o):
+    """Price list id (or name when SPP sent no id) referenced by an SPP object, or ""."""
+    pl = o.get("price_list")
+    ref = (pl.get("id") or pl.get("name")) if isinstance(pl, dict) else pl
+    ref = ref if ref not in (None, "") else o.get("price_list_id")
+    return "" if ref in (None, "") else str(ref)
 
 
 @app.get("/customers/names.json")

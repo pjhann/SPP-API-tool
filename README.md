@@ -1,6 +1,6 @@
 # SPP API Manager
 
-Web tool for the Sectigo Partner Platform (SPP) API: browse customers and their subscriptions, create
+Web tool for the Sectigo Partner Platform (SPP) API: browse customers and their subscriptions (with each subscription's price list), create
 subscriptions, add inventory (from a form or CSV), and build a priced issuance report from Sectigo's Excel export.
 
 ## Run it
