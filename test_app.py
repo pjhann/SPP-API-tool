@@ -281,6 +281,21 @@ def test_customer_names_and_customers_page(monkeypatch):
     assert "OV SSL" in part and "Empty family" not in part and "No inventory" not in part  # inventory read from the tree
 
 
+def test_add_inventory_shortcut(monkeypatch):
+    cust = [{"id": 7, "name": "Acme Oy", "partner_account": {"id": "r1"}, "services": []}]
+    c = spp_stub(monkeypatch, cust, [{"id": "r1", "name": "Elisa Oyj"}], [{"id": "sub-1", "state": "ACTIVE"}])
+    part = c.get("/customers/7/subscriptions").get_data(as_text=True)
+    assert 'href="/bulk/inventory?customer_id=7&amp;subscription_id=sub-1">Add inventory</a>' in part
+    page = c.get("/bulk/inventory?customer_id=7&subscription_id=sub-1").get_data(as_text=True)
+    assert 'name="customer_id" list="cust-ids" autocomplete="off" required value="7"' in page
+    assert 'name="subscription_id" required value="sub-1"' in page
+    page = c.get("/bulk/inventory?customer_id=%3Cscript%3Ex").get_data(as_text=True)
+    assert "<script>x" not in page and 'value="&lt;script&gt;x"' in page
+    r = c.get("/bulk/inventory")
+    assert r.status_code == 200 and 'required value=""' in r.get_data(as_text=True)
+    assert 'value="7"' not in c.get("/bulk/subscriptions?customer_id=7").get_data(as_text=True)
+
+
 def test_customers_filtered_by_reseller(monkeypatch):
     mk = lambda i, pa: {"id": i, "name": f"Cust {i}", "partner_account": pa, "services": []}
     cust = [mk(1, {"id": "r1"}), mk(2, {"id": "123"}), mk(3, {"id": "r1"}), mk(4, {"id": "r9", "name": "Unlisted Oy"}), mk(5, {"id": "r1"})]

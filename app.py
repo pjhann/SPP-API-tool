@@ -472,7 +472,7 @@ def customer_subscriptions(cid):
     subs = rows_of(r.json())
     for s in subs:  # inventory comes as items_as_list (documented) or as a product tree under items (as SPP returns it)
         s["inventory"] = s.get("items_as_list") or [x for x in leaves(s.get("items")) if x.get("product")]
-    return render_template("customer_subs.html", subs=subs)
+    return render_template("customer_subs.html", subs=subs, cid=cid)
 
 
 @app.get("/customers/names.json")
@@ -988,7 +988,8 @@ def read_csv(raw):
 def bulk_form(kind):
     if kind not in KINDS:
         abort(404)
-    return render_template("bulk.html", kind=kind)
+    return render_template("bulk.html", kind=kind, customer_id=request.args.get("customer_id", ""),
+                           subscription_id=request.args.get("subscription_id", ""))
 
 
 @app.post("/bulk/<kind>/preview")
