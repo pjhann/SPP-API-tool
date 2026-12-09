@@ -16,4 +16,10 @@ set -euo pipefail
 
 # Python deps live in the environment, not the worktree: `pip install -r requirements-dev.txt` once.
 # No linter, typechecker or build step in this project; pytest is the check.
+if [[ "$(uname -s)" == MINGW* || "$(uname -s)" == MSYS* ]]; then
+  # Windows has no 0o600 file modes, so run the tests on Linux in Docker.
+  MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/app" -w /app python:3.12-slim \
+    sh -c "pip install -q -r requirements-dev.txt && python -m pytest -q -p no:cacheprovider"
+  exit
+fi
 python3 -m pytest -q
