@@ -602,7 +602,8 @@ def test_future_estimate_groups_filters_and_prices():
     assert (one["month"], one["quarter"], one["year"]) == ([("2027-02", 1, 30.0)], [("2027 Q1", 1, 30.0)], [("2027", 1, 30.0)])
 
 
-def forecast_client(monkeypatch, pricing, fail=False):
+def forecast_client(monkeypatch, tmp_path, pricing, fail=False, products=("A",)):
+    monkeypatch.setattr(a, "SETTINGS_FILE", str(tmp_path / "settings.json"))
     monkeypatch.setattr(a, "SETTINGS", {"pricing": pricing})
     calls = []
 
@@ -620,29 +621,89 @@ def forecast_client(monkeypatch, pricing, fail=False):
         if p == "/pricelist/pl1":
             return R({"name": "Base", "currency": "EUR", "term_items": [{"term": "ONE_YEAR", "items_as_list": [{"product": "A", "price": "10"}]}]})
         assert p == "/customers/7/servicesubscriptions"
-        return R([{"state": "ACTIVE", "autorenew": True, "end_date": "2099-02-15T00:00:00Z", "items_as_list": [{"product": "A", "future_total": 3}]}])
+        return R([{"state": "ACTIVE", "autorenew": True, "end_date": "2099-02-15T00:00:00Z",
+                   "items_as_list": [{"product": p, "future_total": 3} for p in products]}])
     monkeypatch.setattr(a.spp, "call", call)
     c = a.app.test_client()
     with c.session_transaction() as s:
-        s["user"] = "u"
+        s["user"], s["csrf"] = "u", "t"
     return c, calls
 
 
-def test_dashboard_future_estimate_card(monkeypatch):
-    c, calls = forecast_client(monkeypatch, {"own_account": "Mintly Oy", "base": "pl1", "reseller": "", "special": []})
+BASE = {"own_account": "Mintly Oy", "base": "pl1", "reseller": "", "special": []}
+
+
+def test_dashboard_future_estimate_card(monkeypatch, tmp_path):
+    c, calls = forecast_client(monkeypatch, tmp_path, BASE)
     page = c.get("/dashboard").get_data(as_text=True)
     assert "Future income estimate" in page and "Load estimate" in page and 'id="fv-month"' not in page and not calls
     page = c.get("/dashboard?forecast=1").get_data(as_text=True)
     assert "<td>2099-02</td>" in page and "<td>2099 Q1</td>" in page and "30,00" in page and "<td>EUR</td>" in page
     assert 'id="fv-month" value="month" checked' in page and "Load estimate" not in page
     assert "Perushinnasto" not in page and "Jälleenmyyjä" not in page  # reseller list unset: its warning is hidden
-    c, _ = forecast_client(monkeypatch, {"own_account": "Mintly Oy", "base": "", "reseller": "", "special": []})
+    c, _ = forecast_client(monkeypatch, tmp_path / "nobase", {**BASE, "base": ""})
     page = c.get("/dashboard?forecast=1").get_data(as_text=True)
     assert "No price list is chosen for &#39;Perushinnasto&#39;" in page and "Jälleenmyyjä" not in page
-    assert "1 product had no price" in page
+    assert "1 product had no price and adds 0" in page
+    c, _ = forecast_client(monkeypatch, tmp_path / "two", {**BASE, "base": ""}, products=("A", "B"))
+    assert "2 products had no price and add 0" in c.get("/dashboard?forecast=1").get_data(as_text=True)
 
 
-def test_dashboard_future_estimate_survives_spp_failure(monkeypatch):
-    c, calls = forecast_client(monkeypatch, {"own_account": "Mintly Oy", "base": "pl1", "reseller": "", "special": []}, fail=True)
+def test_dashboard_future_estimate_survives_spp_failure(monkeypatch, tmp_path):
+    c, calls = forecast_client(monkeypatch, tmp_path, BASE, fail=True)
     r = c.get("/dashboard?forecast=1")
     assert r.status_code == 200 and "could not be loaded from SPP" in r.get_data(as_text=True) and calls
+    assert not (tmp_path / "forecast.json").exists()  # errors are never saved
+    r = c.post("/dashboard/forecast", data={"csrf": "t"})
+    assert r.location.endswith("/dashboard?forecast=1&failed=1") and not (tmp_path / "forecast.json").exists()
+
+
+def test_dashboard_future_estimate_is_cached(monkeypatch, tmp_path):
+    c, calls = forecast_client(monkeypatch, tmp_path, BASE)
+    first = c.get("/dashboard?forecast=1").get_data(as_text=True)
+    saved = json.loads((tmp_path / "forecast.json").read_text(encoding="utf-8"))
+    assert set(saved) == {"updated", "views", "missing", "cur", "warn"} and saved["views"]["month"] == [["2099-02", 1, 30.0]]
+    calls.clear()
+    page = c.get("/dashboard?forecast=1").get_data(as_text=True)
+    assert not calls and "Updated " + saved["updated"][:10] in page and " UTC" in page and "<td>2099-02</td>" in page
+    assert first.split('class="card fc"')[1] == page.split('class="card fc"')[1]  # cached and fresh render the same
+    assert 'action="/dashboard/forecast"' in page and "Refresh" in page
+
+
+def test_dashboard_future_estimate_expires_after_24h(monkeypatch, tmp_path):
+    c, calls = forecast_client(monkeypatch, tmp_path, BASE)
+    f = tmp_path / "forecast.json"
+    for hours, reload in ((1, False), (25, True)):
+        old = (a.datetime.now(a.timezone.utc) - a.timedelta(hours=hours)).isoformat(timespec="seconds")
+        f.write_text(json.dumps({"updated": old, "views": {"month": [], "quarter": [], "year": []}, "missing": 0, "cur": "EUR", "warn": []}))
+        calls.clear()
+        c.get("/dashboard?forecast=1")
+        assert bool(calls) == reload and (json.loads(f.read_text())["updated"] > old) == reload
+
+
+def test_dashboard_future_estimate_refresh(monkeypatch, tmp_path):
+    c, calls = forecast_client(monkeypatch, tmp_path, BASE)
+    f = tmp_path / "forecast.json"
+    old = a.datetime.now(a.timezone.utc).isoformat(timespec="seconds")
+    f.write_text(json.dumps({"updated": old, "views": {"month": [["2098-01", 9, 1.0]], "quarter": [], "year": []},
+                             "missing": 0, "cur": "EUR", "warn": []}))
+    r = c.post("/dashboard/forecast", data={"csrf": "t"})
+    assert calls and r.status_code == 302 and r.location.endswith("/dashboard?forecast=1")
+    assert json.loads(f.read_text())["views"]["month"] == [["2099-02", 1, 30.0]]
+    # SPP down: the saved tables stay, with the error above them, and the redirect target makes no second load
+    monkeypatch.setattr(a, "load_forecast", lambda: calls.append("load") or {"error": a.LOAD_ERROR})
+    calls.clear()
+    r = c.post("/dashboard/forecast", data={"csrf": "t"})
+    assert r.location.endswith("/dashboard?forecast=1&failed=1") and calls == ["load"]
+    page = c.get(r.location).get_data(as_text=True)
+    assert calls == ["load"] and "could not be loaded from SPP" in page and "<td>2099-02</td>" in page
+    assert json.loads(f.read_text())["views"]["month"] == [["2099-02", 1, 30.0]]
+
+
+def test_pricing_save_clears_forecast(monkeypatch, tmp_path):
+    c, _ = forecast_client(monkeypatch, tmp_path, BASE)
+    f = tmp_path / "forecast.json"
+    f.write_text("{}")
+    form = {"csrf": "t", "own_account": "Mintly Oy", "base": "pl1", "reseller": ""}
+    assert "pricing=invalid" in c.post("/settings/pricing", data={**form, "base": "../x"}).location and f.exists()
+    assert "pricing=saved" in c.post("/settings/pricing", data=form).location and not f.exists()
