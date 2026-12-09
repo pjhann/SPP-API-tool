@@ -20,7 +20,7 @@ from Sectigo's Excel export, users with admin/user roles. See `README.md` for ru
 - `app.py`: all routes and SPP client (`SPP.call` adds token, retries GET/429, never retries a POST on 5xx).
 - `issuance.py`: issuance report logic (port of the Excel template's "Formulated data" columns), xlsx in/out.
 - `templates/`: Jinja pages extending `base.html` (frame, menu, top card, design tokens in `:root`).
-- `data/` (Docker volume, not in git): `settings.json`, `users.json`, `secret_key`, `issuance.json`, `orders.log`.
+- `data/` (Docker volume, not in git): `settings.json`, `users.json`, `secret_key`, `issuance.json`, `forecast.json`, `orders.log`.
 - Tests: `test_app.py`, `test_issuance.py`. Run: `pip install -r requirements-dev.txt` then `pytest`.
 
 ## SPP API facts learned the hard way (docs differ from reality)
