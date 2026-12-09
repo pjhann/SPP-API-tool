@@ -684,6 +684,21 @@ def test_dashboard_future_estimate_expires_after_24h(monkeypatch, tmp_path):
     assert c.get("/dashboard?forecast=1").status_code == 200 and calls  # no timezone: treated as no cache, not a crash
 
 
+def test_dashboard_future_estimate_shown_on_plain_visit(monkeypatch, tmp_path):
+    c, calls = forecast_client(monkeypatch, tmp_path, BASE)
+    f = tmp_path / "forecast.json"
+    old = (a.datetime.now(a.timezone.utc) - a.timedelta(hours=25)).isoformat(timespec="seconds")
+    f.write_text(json.dumps({"updated": old, "views": {"month": [["2098-01", 9, 1.0]], "quarter": [], "year": []},
+                             "missing": 0, "cur": "EUR", "warn": []}))
+    saved = f.read_text()
+    page = c.get("/dashboard").get_data(as_text=True)
+    assert not calls and "<td>2098-01</td>" in page and "Updated " + old[:10] in page and " UTC" in page
+    assert 'action="/dashboard/forecast"' in page and "Load estimate" not in page and f.read_text() == saved
+    f.write_text(json.dumps({"updated": "2099-01-01T00:00:00", "views": {}, "missing": 0, "cur": "EUR", "warn": []}))
+    r = c.get("/dashboard")
+    assert r.status_code == 200 and "Load estimate" in r.get_data(as_text=True) and not calls  # no timezone: no copy
+
+
 def test_dashboard_future_estimate_refresh(monkeypatch, tmp_path):
     c, calls = forecast_client(monkeypatch, tmp_path, BASE)
     f = tmp_path / "forecast.json"

@@ -841,9 +841,9 @@ def dashboard():
     rep, ic = issuance_data(), request.args.get("ic", "")
     monthly = monthly_issued(rep["rows"], ic) if rep else []
     custs = sorted({str(r.get("customer_name")) for r in rep["rows"] if r.get("customer_name")}, key=str.lower) if rep else []
-    fc = None
+    fc = forecast_cached()  # a plain visit shows the saved copy at any age and never calls SPP
     if request.args.get("forecast"):
-        fc = {**(forecast_cached() or {}), "error": LOAD_ERROR} if request.args.get("failed") else forecast()
+        fc = {**(fc or {}), "error": LOAD_ERROR} if request.args.get("failed") else forecast()
     return render_template("dashboard.html", rep=rep, monthly=monthly, ic=ic, custs=custs, fc=fc)
 
 

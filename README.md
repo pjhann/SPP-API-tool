@@ -38,7 +38,9 @@ Save. For the issuance report, map the price groups to SPP price lists under Set
 
 **Future income estimate:** on the Dashboard, "Load estimate" counts active auto-renewing subscriptions by end
 date (month, quarter, year), priced as inventory held for the next term x the ONE_YEAR list price. It uses the same
-Settings price mapping: a special customer's list, otherwise the base list.
+Settings price mapping: a special customer's list, otherwise the base list. The Dashboard shows the last saved
+estimate when it opens, with its Updated time; Refresh reloads it from SPP. "Load estimate" appears only when nothing
+is saved.
 
 ## Configuration
 
@@ -62,7 +64,7 @@ Everything the app keeps is in `./data` (mounted into the container). Files are 
 | `users.json` | users, roles, password hashes |
 | `secret_key` | signs login cookies; deleting it logs everyone out |
 | `issuance.json` | the last uploaded issuance report (Issuance report → Delete data removes it) |
-| `forecast.json` | the last future income estimate from the Dashboard (deleted when price-list mappings change; refreshed after 24 h) |
+| `forecast.json` | the last future income estimate from the Dashboard (shown when the Dashboard opens; deleted when price-list mappings change) |
 | `orders.log` | one JSON line per subscription/inventory order sent to SPP |
 
 - Back up `./data` with your normal backups. Restoring it restores users, settings and the order history.
