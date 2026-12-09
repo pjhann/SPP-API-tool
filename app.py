@@ -441,26 +441,34 @@ def reseller_of(c, names):
     return names.get(str(pa.get("id"))) or pa.get("name") or str(pa.get("id") or "")
 
 
+def filtered_customers(args, names):
+    """The cached full customer list narrowed by the page's search and filters (AND), sorted by name if asked."""
+    q, sel = args.get("q", "").strip().lower(), args.get("reseller", "")
+    active, enf, sort = args.get("active", ""), args.get("enforcement", ""), args.get("sort", "")
+    has_active = lambda c: any(sub.get("state", "ACTIVE") == "ACTIVE"
+                               for s in c.get("services") or [] for sub in s.get("service_subscriptions") or [])
+    enabled = lambda c: (c.get("license_enforcement") or "").upper() not in ("", "DISABLED")
+    rows = [c for c in all_customers() if q in (c.get("name") or "").lower()
+            and (not sel or reseller_of(c, names) == sel)
+            and (active not in ("yes", "no") or has_active(c) == (active == "yes"))
+            and (enf not in ("enabled", "disabled") or enabled(c) == (enf == "enabled"))]
+    if sort in ("asc", "desc"):  # stable: equal names keep SPP order
+        rows.sort(key=lambda c: (c.get("name") or "").lower(), reverse=sort == "desc")
+    return rows
+
+
 @app.get("/customers")
 @login_required
 def customers():
     p = {"page": max(0, request.args.get("page", 0, int)), "size": max(1, request.args.get("size", 20, int))}
-    names, sel, err = reseller_names(), request.args.get("reseller", ""), None
-    if sel:  # reseller filter: take the cached full list, filter and page here (SPP's own filter is not combined)
-        pool = all_customers()
-        mine, start = [c for c in pool if reseller_of(c, names) == sel], p["page"] * p["size"]
-        rows, has_next = mine[start:start + p["size"]], start + p["size"] < len(mine)
-        if not pool:  # failed load, not "no customers"
-            err = "Customers could not be loaded from SPP."
-    else:
-        if request.args.get("filter"):
-            p["filter"] = request.args["filter"]
-        r = spp.call("GET", "/customers", params=p)
-        rows = rows_of(r.json()) if r.ok else []
-        err, has_next = None if r.ok else f"{r.status_code} {r.text[:300]}", bool(rows)
-    for c in rows:
-        c["reseller"] = reseller_of(c, names)
-    return render_template("customers.html", p=p, rows=rows, error=err, sel=sel, has_next=has_next,
+    names, sel = reseller_names(), request.args.get("reseller", "")
+    mine, start = filtered_customers(request.args, names), p["page"] * p["size"]
+    rows = [dict(c, reseller=reseller_of(c, names)) for c in mine[start:start + p["size"]]]  # copies: rows are the cache
+    has_next = start + p["size"] < len(mine)
+    err = None if all_customers() else "Customers could not be loaded from SPP."  # failed load, not "no customers"
+    g = request.args.get
+    nf = bool(sel) + (g("active") in ("yes", "no")) + (g("enforcement") in ("enabled", "disabled"))
+    return render_template("customers.html", p=p, rows=rows, error=err, sel=sel, has_next=has_next, nf=nf,
                            resellers=sorted(set(names.values()) | ({sel} if sel else set()), key=str.lower))
 
 
@@ -486,15 +494,9 @@ def customer_names_json():
 @app.get("/customers.csv")
 @login_required
 def customers_csv():
-    """The customers the page is filtering for (all pages of them), or all customers when nothing is filtered."""
-    sel, text = request.args.get("reseller", ""), request.args.get("filter", "")
-    if sel:  # same rule as the page: a reseller replaces SPP's text filter
-        names = reseller_names()
-        rows = [c for c in all_pages("/customers") if reseller_of(c, names) == sel]
-    else:
-        rows = all_pages("/customers", **({"filter": text} if text else {}))
-    for c in rows:  # nested under services, so it would not be a CSV column by itself
-        c["scm_uri"] = "; ".join(dict.fromkeys(s["scm_uri"] for s in c.get("services") or [] if s.get("scm_uri")))
+    """The customers the page is filtering for (all pages of them, same order), or all customers when nothing is filtered."""
+    rows = [dict(c, scm_uri="; ".join(dict.fromkeys(s["scm_uri"] for s in c.get("services") or [] if s.get("scm_uri"))))
+            for c in filtered_customers(request.args, reseller_names())]  # scm_uri: nested under services, so not a column by itself
     return csv_response(rows, scalar_cols(rows), "customers.csv")
 
 

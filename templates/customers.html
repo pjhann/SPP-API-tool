@@ -10,18 +10,30 @@
 .crow .uri{display:block;font-size:12px;color:var(--muted);font-weight:400}
 .cid{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
 .sub-box{border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:0 0 10px}
-@media (max-width:820px){.crow summary,.chead{grid-template-columns:1fr auto}.crow summary .hide-sm,.chead .hide-sm{display:none}}
+.ctools{display:flex;flex-wrap:wrap;align-items:flex-end}
+.ctools .btn,.ctools button{margin:0 12px 12px 0}
+.cfilters{margin:0 0 14px}
+.cfilters summary{cursor:pointer;font-size:14px;font-weight:500;margin-bottom:10px}
+.cfilters label select{max-width:100%}
+@media (max-width:820px){.ctools label,.ctools input,.cfilters label,.cfilters select{max-width:100%}.crow summary,.chead{grid-template-columns:1fr auto}.crow summary .hide-sm,.chead .hide-sm{display:none}}
 </style>
 <div class="card">
 <h1>Customers</h1>
+{% set f = request.args %}{% set keep = {'q': f.get('q') or None, 'reseller': sel or None, 'active': f.get('active') or None, 'enforcement': f.get('enforcement') or None, 'sort': f.get('sort') or None} %}
 <form method="get">
-<label>Filter<input name="filter" value="{{ request.args.get('filter','') }}" placeholder="key=value, e.g. name=Acme"></label>
-<label>Reseller<select name="reseller"><option value="">All resellers</option>{% for r in resellers %}<option {{ 'selected' if r == sel }}>{{ r }}</option>{% endfor %}</select></label>
+<div class="ctools">
+<label>Search by name<input name="q" value="{{ f.get('q','') }}" placeholder="Part of a customer name"></label>
+<label>Sort<select name="sort">{% for v, t in [('', 'Default order'), ('asc', 'Name A–Z'), ('desc', 'Name Z–A')] %}<option value="{{ v }}" {{ 'selected' if f.get('sort','') == v }}>{{ t }}</option>{% endfor %}</select></label>
 <label>Page size<input name="size" type="number" min="1" value="{{ p.size }}" style="width:7em"></label>
-<button class="dark">Search</button> <a class="btn" href="{{ url_for('customers_csv', reseller=sel or None, filter=request.args.get('filter') or None) }}">{{ 'Download filtered as CSV' if sel or request.args.get('filter') else 'Download all as CSV' }}</a>
+<button class="dark">Search</button> <a class="btn" href="{{ url_for('customers_csv', **keep) }}">{{ 'Download filtered as CSV' if keep.q or keep.reseller or keep.active or keep.enforcement else 'Download all as CSV' }}</a>
+</div>
+<details class="cfilters"{{ ' open' if nf }}><summary>Filters{{ ' (%d)' % nf if nf }}</summary>
+<label>Reseller<select name="reseller"><option value="">All resellers</option>{% for r in resellers %}<option {{ 'selected' if r == sel }}>{{ r }}</option>{% endfor %}</select></label>
+<label>Active subscriptions<select name="active">{% for v, t in [('', 'Any'), ('yes', 'Yes'), ('no', 'No')] %}<option value="{{ v }}" {{ 'selected' if f.get('active','') == v }}>{{ t }}</option>{% endfor %}</select></label>
+<label>License enforcement<select name="enforcement">{% for v, t in [('', 'Any'), ('enabled', 'Enabled'), ('disabled', 'Disabled')] %}<option value="{{ v }}" {{ 'selected' if f.get('enforcement','') == v }}>{{ t }}</option>{% endfor %}</select></label>
+</details>
 </form>
 {% if error %}<div class="note err">{{ error }}</div>{% endif %}
-{% if sel and request.args.get('filter') %}<div class="note warn">The text filter is not used together with a reseller. Choose "All resellers" to use it.</div>{% endif %}
 {% if rows %}
 <div class="chead" aria-hidden="true"><span class="hide-sm">Customer ID</span><span>Customer name</span><span class="hide-sm">Subscription ID</span><span class="hide-sm">License enforcement</span><span></span></div>
 {% for c in rows %}
@@ -37,9 +49,9 @@
 </details>
 {% endfor %}
 {% else %}<p class="muted">No customers on this page.</p>{% endif %}
-<p>{% if p.page > 0 %}<a class="btn" href="{{ url_for('customers', page=p.page-1, size=p.size, filter=request.args.get('filter'), reseller=sel) }}">&larr; Prev</a>{% endif %}
+<p>{% if p.page > 0 %}<a class="btn" href="{{ url_for('customers', page=p.page-1, size=p.size, **keep) }}">&larr; Prev</a>{% endif %}
 <span class="muted">Page {{ p.page }}</span>
-{% if has_next %}<a class="btn" href="{{ url_for('customers', page=p.page+1, size=p.size, filter=request.args.get('filter'), reseller=sel) }}">Next &rarr;</a>{% endif %}</p>
+{% if has_next %}<a class="btn" href="{{ url_for('customers', page=p.page+1, size=p.size, **keep) }}">Next &rarr;</a>{% endif %}</p>
 </div>
 <script>
 // Subscriptions with inventory need their own SPP call per customer, so load them when a row is opened.

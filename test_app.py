@@ -309,7 +309,7 @@ def test_customers_filtered_by_reseller(monkeypatch):
     page = c.get("/customers?reseller=Elisa+Oyj&size=2&page=1").get_data(as_text=True)
     assert "Cust 5" in page and "Cust 1" not in page
     assert "Cust 2" in c.get("/customers?reseller=Mintly+Oy").get_data(as_text=True)
-    assert "not used together" in c.get("/customers?reseller=Elisa+Oyj&filter=name%3DX").get_data(as_text=True)
+    assert "not used together" not in c.get("/customers?reseller=Elisa+Oyj&q=x").get_data(as_text=True)
 
 
 def test_customers_page_survives_spp_failures_and_odd_paging(monkeypatch):
@@ -333,24 +333,79 @@ def test_customers_page_survives_spp_failures_and_odd_paging(monkeypatch):
     a.RESELLERS["t"] -= 61
     c.get("/customers")
     assert tries() == 2
-    # 2) customer list down with a reseller chosen: an error, not "no customers"
+    # 2) customer list down and no last good copy: an error, not "no customers"
     RESELLERS_DOWN = False
     a.RESELLERS["t"] = 0
+    a.CUSTOMERS.update(t=0, rows=[])
     CUSTOMERS_DOWN = True
     page = c.get("/customers?reseller=Elisa+Oyj").get_data(as_text=True)
-    assert "could not be loaded from SPP" in page
+    assert "could not be loaded from SPP" in page and "could not be loaded" in c.get("/customers").get_data(as_text=True)
     CUSTOMERS_DOWN = False
     a.CUSTOMERS["t"] = 0
     # 3) page and size from the address are kept in range
     page = c.get("/customers?reseller=Elisa+Oyj&size=-1&page=-1").get_data(as_text=True)
     assert "Cust 1" in page and "Cust 2" not in page and "Cust 3" not in page  # page 0, size 1
     seen.clear()
-    c.get("/customers?size=-5&page=-2")
-    assert [q for p, q in seen if p == "/customers"] == [{"page": 0, "size": 1}]
+    page = c.get("/customers?size=-5&page=-2").get_data(as_text=True)  # cached list, paged here: no SPP call
+    assert "Cust 1" in page and "Cust 2" not in page and not [q for p, q in seen if p == "/customers"]
     # 4) Next shows only when there is a next page of the reseller's customers
     nxt = lambda url: "Next &rarr;" in c.get(url).get_data(as_text=True)
     assert nxt("/customers?reseller=Elisa+Oyj&size=2") and not nxt("/customers?reseller=Elisa+Oyj&size=2&page=1")
     assert not nxt("/customers?reseller=Elisa+Oyj&size=3") and not nxt("/customers?reseller=Elisa+Oyj&size=2&page=9")
+
+
+def customer_mix(monkeypatch):
+    sub = lambda **kw: [{"scm_uri": "u", "service_subscriptions": [{"id": "s", **kw}]}]
+    cust = [{"id": 1, "name": "Acme Oy", "license_enforcement": "LIMITED", "partner_account": {"id": "r1"}, "services": sub(state="ACTIVE")},
+            {"id": 2, "name": "beta Ab", "partner_account": {"id": "r1"}, "services": sub(state="SUSPENDED")},
+            {"id": 3, "name": "ACME Two", "license_enforcement": "DISABLED", "partner_account": {"id": "r2"}, "services": []},
+            {"id": 4, "name": "Cobalt", "license_enforcement": "", "partner_account": {"id": "r1"}, "services": sub()}]
+    return spp_stub(monkeypatch, cust, [{"id": "r1", "name": "Elisa Oyj"}, {"id": "r2", "name": "Other Oy"}])
+
+
+def test_customers_search_and_filters(monkeypatch):
+    c = customer_mix(monkeypatch)
+    names = lambda url: [n for n in ("Acme Oy", "beta Ab", "ACME Two", "Cobalt") if f"<b style=\"font-weight:500\">{n}</b>" in c.get(url).get_data(as_text=True)]
+    assert names("/customers?q=acm") == ["Acme Oy", "ACME Two"] and names("/customers?q=+ACME+OY") == ["Acme Oy"]
+    assert names("/customers?q=xyz") == [] and names("/customers") == ["Acme Oy", "beta Ab", "ACME Two", "Cobalt"]
+    assert names("/customers?active=yes") == ["Acme Oy", "Cobalt"]  # ACTIVE or no state
+    assert names("/customers?active=no") == ["beta Ab", "ACME Two"]  # SUSPENDED only, no services
+    assert names("/customers?enforcement=enabled") == ["Acme Oy"]
+    assert names("/customers?enforcement=disabled") == ["beta Ab", "ACME Two", "Cobalt"]  # missing, DISABLED, empty
+    assert names("/customers?active=bogus&enforcement=x&sort=up") == ["Acme Oy", "beta Ab", "ACME Two", "Cobalt"]  # unknown: not set
+    assert names("/customers?q=a&reseller=Elisa+Oyj&active=yes") == ["Acme Oy", "Cobalt"]  # AND
+    assert names("/customers?q=acme&reseller=Elisa+Oyj&active=no") == []
+    page = c.get("/customers").get_data(as_text=True)
+    assert "<summary>Filters</summary>" in page and 'class="cfilters" open' not in page and 'name="filter"' not in page
+    page = c.get("/customers?reseller=Elisa+Oyj&active=yes").get_data(as_text=True)
+    assert '<details class="cfilters" open><summary>Filters (2)</summary>' in page
+    assert '<option value="yes" selected>Yes</option>' in page and "not used together" not in page
+
+
+def test_customers_sort_paging_and_links(monkeypatch):
+    c = customer_mix(monkeypatch)
+    order = lambda url: [n for n in ("Acme Oy", "ACME Two", "beta Ab", "Cobalt") if n in c.get(url).get_data(as_text=True)]
+    assert order("/customers?sort=asc&size=2") == ["Acme Oy", "ACME Two"] and order("/customers?sort=asc&size=2&page=1") == ["beta Ab", "Cobalt"]
+    assert order("/customers?sort=desc&size=2") == ["beta Ab", "Cobalt"] and order("/customers?sort=desc&size=2&page=1") == ["Acme Oy", "ACME Two"]
+    page = c.get("/customers?size=2").get_data(as_text=True)  # default: SPP order
+    assert "Acme Oy" in page and "beta Ab" in page and "ACME Two" not in page
+    page = c.get("/customers?q=a&reseller=Elisa+Oyj&active=yes&enforcement=disabled&sort=desc&size=1&page=1").get_data(as_text=True)
+    link = "q=a&amp;reseller=Elisa+Oyj&amp;active=yes&amp;enforcement=disabled&amp;sort=desc"
+    assert f"page=0&amp;size=1&amp;{link}" in page and f"/customers.csv?{link}" in page  # Prev and CSV
+    page = c.get("/customers?q=a&reseller=Elisa+Oyj&active=yes&sort=asc&size=1").get_data(as_text=True)
+    assert "page=1&amp;size=1&amp;q=a&amp;reseller=Elisa+Oyj&amp;active=yes&amp;sort=asc" in page and "Next &rarr;" in page
+    assert "Download filtered as CSV" in page and "Download all as CSV" in c.get("/customers?sort=asc").get_data(as_text=True)
+
+
+def test_customers_csv_filters_and_sort(monkeypatch):
+    c = customer_mix(monkeypatch)
+    table = lambda url: list(csv.DictReader(io.StringIO(c.get(url).get_data(as_text=True))))
+    rows = table("/customers.csv?sort=desc")
+    assert [r["name"] for r in rows] == ["Cobalt", "beta Ab", "ACME Two", "Acme Oy"] and rows[0]["scm_uri"] == "u"
+    assert [r["name"] for r in table("/customers.csv?q=acme&sort=asc")] == ["Acme Oy", "ACME Two"]
+    assert [r["name"] for r in table("/customers.csv?reseller=Elisa+Oyj&active=yes&enforcement=disabled")] == ["Cobalt"]
+    c.get("/customers")  # the page's added reseller name must not leak into the cache and the CSV columns
+    assert "reseller" not in table("/customers.csv")[0]
 
 
 def test_csv_guard_keeps_empty_cells_empty():
@@ -371,8 +426,8 @@ def test_customers_csv_follows_the_filters(monkeypatch):
     table = list(csv.DictReader(io.StringIO(csv_of("/customers.csv"))))  # SCM URI column: unique, joined, "" if none
     assert [r["scm_uri"] for r in table] == ["uri-a; uri-b", "", ""]
     seen.clear()
-    csv_of("/customers.csv?filter=name%3DAcme")  # the text filter goes to SPP
-    assert seen and all(x.get("filter") == "name=Acme" for x in seen)
+    csv_of("/customers.csv?filter=name%3DAcme")  # no raw SPP filter any more
+    assert all("filter" not in (x or {}) for x in seen)
     page = c.get("/customers?reseller=Elisa+Oyj").get_data(as_text=True)  # the button follows the page's filters
     assert "Download filtered as CSV" in page and "/customers.csv?reseller=Elisa+Oyj" in page
     assert "Download all as CSV" in c.get("/customers").get_data(as_text=True)
