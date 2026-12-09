@@ -45,7 +45,13 @@ def test_inventory_groups_and_encodes():
 def test_eula_goes_into_service_request():
     jobs, _ = a.parse_subs([{"customer_id": "7", "eula_recipient_email": "x@y.z", "start_date": "2027-01-01"}])
     assert jobs[0]["json"] == {"service_request": {"service_type": "SCM_ENTERPRISE", "eula_recipient_email": "x@y.z"},
-                               "start_date": "2027-01-01T00:00:00Z"}
+                               "start_date": "2027-01-01T00:00:00Z", "term": "ONE_YEAR", "plan": "ENTERPRISE_NO_CLM", "autorenew": False}
+
+
+def test_subscription_defaults():
+    jobs, errs = a.parse_subs([{"customer_id": "7"}])
+    body = jobs[0]["json"]
+    assert not errs and body["term"] == "ONE_YEAR" and body["plan"] == "ENTERPRISE_NO_CLM" and body["autorenew"] is False
 
 
 def test_report(monkeypatch):
@@ -277,7 +283,8 @@ def test_customer_names_and_customers_page(monkeypatch):
     assert "SCM URI: acme-uri-1" in page and "sub-1" in page and "sub-2" in page  # SCM URI and subscription IDs on the row
     assert "Reseller: Elisa Oyj" in page and "2025-01-01" not in page  # reseller named; created/modified no longer shown
     part = c.get("/customers/7/subscriptions").get_data(as_text=True)
-    assert "Subscription sub-1" in part and "ENTERPRISE_CLM_STD" in part and "Auto-renew on" in part and "acme" in part
+    assert "Subscription sub-1" in part and "Enterprise CLM Std · One year" in part and "Auto-renew Yes" in part and "acme" in part
+    assert "ENTERPRISE_CLM_STD" not in part and "ONE_YEAR" not in part  # labels, not raw enums
     assert "OV SSL" in part and "Empty family" not in part and "No inventory" not in part  # inventory read from the tree
 
 
@@ -388,7 +395,7 @@ def test_subscription_recap_and_inventory_csv(monkeypatch, tmp_path):
     page = c.post("/bulk/subscriptions/preview", data={"csrf": "t", "customer_id": "7", "plan": "ENTERPRISE_CLM_STD"}, follow_redirects=True).get_data(as_text=True)
     token = page.split('name="token" value="')[1].split('"')[0]
     page = c.post("/bulk/run", data={"csrf": "t", "token": token}, follow_redirects=True).get_data(as_text=True)
-    assert "Subscriptions created" in page and "new-1" in page and "ENTERPRISE_CLM_STD" in page
+    assert "Subscriptions created" in page and "new-1" in page and "Enterprise CLM Std" in page
     csv_text = c.get(f"/bulk/results/{token}/inventory.csv").get_data(as_text=True).splitlines()
     assert csv_text[0] == "customer_id,subscription_id,product,quantity"
     assert csv_text[1:] == [f"7,new-1,{p},0" for p in a.INVENTORY_TEMPLATE_PRODUCTS]
@@ -556,6 +563,22 @@ def test_subscriptions_csv_template_downloads_and_uploads_cleanly(monkeypatch):
     cols, rows = a.read_csv(r.data)
     jobs, errs = a.parse_subs(rows)
     assert cols[0] == "customer_id" and len(jobs) == 1 and not errs  # the template itself passes the importer's checks
+    assert rows[0]["plan"] == "ENTERPRISE_NO_CLM"
+
+
+def test_subscription_form_labels_and_defaults(monkeypatch):
+    monkeypatch.setattr(a.spp, "call", lambda *x, **k: FakeResp())
+    c = a.app.test_client()
+    with c.session_transaction() as s:
+        s["user"], s["csrf"] = "u", "t"
+    page = c.get("/bulk/subscriptions").get_data(as_text=True)
+    assert '<option value="ONE_YEAR" selected>One year' in page and '<option value="ENTERPRISE_NO_CLM" selected>Enterprise No CLM' in page
+    assert 'value="false" selected>No' in page and "(default" not in page
+    assert page.index("One year") < page.index("Two years") < page.index("Five years")
+    inv = c.get("/bulk/inventory").get_data(as_text=True)
+    assert '<option value="ONE_YEAR" selected>One year' in inv and "(default" not in inv
+    page = c.post("/bulk/subscriptions/preview", data={"csrf": "t", "customer_id": "7"}, follow_redirects=True).get_data(as_text=True)
+    assert "<td>Enterprise No CLM</td><td>One year</td>" in page and "<td>No</td>" in page
 
 
 def test_login_page_has_icon():

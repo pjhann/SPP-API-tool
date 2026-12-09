@@ -82,8 +82,10 @@ def save_settings(new):
     write_private_json(SETTINGS_FILE, new)
     SETTINGS.clear()
     SETTINGS.update(new)
-TERMS = {"ONE_YEAR", "TWO_YEARS", "THREE_YEARS", "FOUR_YEARS", "FIVE_YEARS"}
-PLANS = {"ENTERPRISE_NO_CLM", "ENTERPRISE_CLM_STD", "ENTERPRISE_CLM_PREMIER", "ENTERPRISE_CLM_ENTERPRISE"}
+TERMS = {"ONE_YEAR": "One year", "TWO_YEARS": "Two years", "THREE_YEARS": "Three years", "FOUR_YEARS": "Four years",
+         "FIVE_YEARS": "Five years"}
+PLANS = {"ENTERPRISE_NO_CLM": "Enterprise No CLM", "ENTERPRISE_CLM_STD": "Enterprise CLM Std",
+         "ENTERPRISE_CLM_PREMIER": "Enterprise CLM Premier", "ENTERPRISE_CLM_ENTERPRISE": "Enterprise CLM Enterprise"}
 SUB_FIELDS = {"term", "autorenew", "start_date", "plan", "reference_id", "eula_recipient_email"}
 INV_FIELDS = {"product", "quantity", "term", "start_date", "reference_id"}
 # Product enum of PartnerInventoryItemModelCreateRequest (SPP "Set inventory on a service subscription"),
@@ -189,7 +191,7 @@ def csrf_check():
 @app.context_processor
 def inject():
     session.setdefault("csrf", secrets.token_urlsafe(16))
-    return {"csrf": session["csrf"], "is_admin": role() == "admin", "account": conf("account_id"), "max_subs": MAX_FORM_SUBS, "products": PRODUCTS, "groups": PRODUCT_GROUPS, "info": PRODUCT_INFO, "terms": sorted(TERMS), "plans": sorted(PLANS)}
+    return {"csrf": session["csrf"], "is_admin": role() == "admin", "account": conf("account_id"), "max_subs": MAX_FORM_SUBS, "products": PRODUCTS, "groups": PRODUCT_GROUPS, "info": PRODUCT_INFO, "terms": TERMS, "plans": PLANS}
 
 
 # ---------- users ----------
@@ -733,6 +735,11 @@ def dict_without(d, key):
     return {k: v for k, v in d.items() if k != key}
 
 
+@app.template_filter("label")
+def label(v):
+    return TERMS.get(v) or PLANS.get(v) or v
+
+
 @app.template_filter("money")
 def money(v):
     return f"{v:,.2f}".replace(",", "\u00a0").replace(".", ",") if isinstance(v, (int, float)) else (v or "")
@@ -833,20 +840,19 @@ def parse_subs(rows):
     jobs, errs = [], []
     for n, r in enumerate(rows, 2):  # line 1 is the header
         cid = r.pop("customer_id", "")
-        sr = {k: v for k, v in r.items() if v}
+        sr = {"term": "ONE_YEAR", "plan": "ENTERPRISE_NO_CLM", "autorenew": "false", **{k: v for k, v in r.items() if v}}
         if not cid:
             errs.append((n, "customer_id missing"))
         elif set(sr) - SUB_FIELDS:
             errs.append((n, f"unknown column(s): {', '.join(sorted(set(sr) - SUB_FIELDS))}"))
-        elif sr.get("term", "ONE_YEAR") not in TERMS:
+        elif sr["term"] not in TERMS:
             errs.append((n, f"bad term {sr['term']}"))
-        elif sr.get("plan", next(iter(PLANS))) not in PLANS:
+        elif sr["plan"] not in PLANS:
             errs.append((n, f"bad plan {sr['plan']}"))
         elif "start_date" in sr and not dt(sr["start_date"]):
             errs.append((n, f"bad start_date {sr['start_date']}, use e.g. 2026-11-25"))
         else:
-            if "autorenew" in sr:
-                sr["autorenew"] = sr["autorenew"].lower() in ("true", "1", "yes")
+            sr["autorenew"] = sr["autorenew"].lower() in ("true", "1", "yes")
             if "start_date" in sr:
                 sr["start_date"] = dt(sr["start_date"])
             svc = {"service_type": "SCM_ENTERPRISE"}
@@ -1094,7 +1100,7 @@ INVENTORY_TEMPLATE_PRODUCTS = ["PUB_SSL_OV_SDC", "PUB_SSL_OV_MDC2", "PUB_SSL_OV_
 @login_required
 def subscriptions_template():
     cols = ["customer_id", "term", "autorenew", "plan", "start_date", "reference_id", "eula_recipient_email"]
-    ex = {"customer_id": "12345", "term": "ONE_YEAR", "autorenew": "true", "plan": next(iter(PLANS)),
+    ex = {"customer_id": "12345", "term": "ONE_YEAR", "autorenew": "true", "plan": "ENTERPRISE_NO_CLM",
           "start_date": "2026-12-01", "reference_id": "PO-1001", "eula_recipient_email": "name@example.com"}
     return csv_response([ex], cols, "subscriptions_template.csv")
 

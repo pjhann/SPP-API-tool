@@ -30,8 +30,8 @@ button:disabled{opacity:.4;cursor:not-allowed}[hidden]{display:none!important}
   <h2>Subscriptions created</h2>
   <div class="tbl"><table><tr><th>Customer</th><th>Subscription ID</th><th>Plan</th><th>Term</th><th>Start</th><th>Auto-renew</th><th>Reference</th></tr>
   {% for r in created %}<tr><td>{{ r.row }}</td><td style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px">{{ r.new_id }}</td>
-    <td>{{ r.body.plan or 'default' }}</td><td>{{ r.body.term or 'default' }}</td><td>{{ (r.body.start_date or 'now')[:10] }}</td>
-    <td>{{ 'no' if r.body.autorenew == false else 'yes' }}</td><td>{{ r.body.reference_id or '' }}</td></tr>{% endfor %}</table></div>
+    <td>{{ r.body.plan|label }}</td><td>{{ r.body.term|label }}</td><td>{{ (r.body.start_date or 'now')[:10] }}</td>
+    <td>{{ 'No' if r.body.autorenew == false else 'Yes' }}</td><td>{{ r.body.reference_id or '' }}</td></tr>{% endfor %}</table></div>
   <p><a class="btn dark" href="{{ url_for('bulk_inventory_template', token=token) }}">Download inventory CSV for these subscriptions</a>
   <span class="muted" style="font-size:13px">One row per OV product with quantity 0: fill in the quantities and upload it under Add inventory. Rows left at 0 are not sent.</span></p>
   <h3 style="margin-top:22px">All results</h3>
@@ -51,7 +51,7 @@ button:disabled{opacity:.4;cursor:not-allowed}[hidden]{display:none!important}
     {% for j in jobs %}
     <div style="border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:12px">
       <h3 style="margin-bottom:4px">{{ j.label }}</h3>
-      <p class="muted" style="margin:0">Term {{ j.json.term or 'default' }} · Start {{ (j.json.start_date or 'now')[:10] }}{% if j.json.reference_id %} · Reference {{ j.json.reference_id }}{% endif %}</p>
+      <p class="muted" style="margin:0">Term {{ j.json.term|label if j.json.term else 'default' }} · Start {{ (j.json.start_date or 'now')[:10] }}{% if j.json.reference_id %} · Reference {{ j.json.reference_id }}{% endif %}</p>
       {% if not j.renews %}<p class="muted" style="margin:6px 0 0">Auto-renew is off for this subscription, so the next-term quantity is sent as 0.</p>{% endif %}
       <div class="tbl"><table><tr><th>Category</th><th>Product</th><th class="num">Buy now</th><th class="num">Next term: held now</th><th class="num">Next term after order</th></tr>
       {% for it in j.json.items_as_list %}{% set inf = info.get(it.product, ('', it.product)) %}
@@ -68,8 +68,8 @@ button:disabled{opacity:.4;cursor:not-allowed}[hidden]{display:none!important}
     {% endfor %}
   {% elif jobs and kind == 'subscriptions' %}
   <div class="tbl"><table><tr><th>Order</th><th>Plan</th><th>Term</th><th>Start</th><th>Auto-renew</th><th>Reference</th><th>EULA email</th></tr>
-  {% for j in jobs %}<tr><td><b style="font-weight:500">{{ j.label }}</b></td><td>{{ j.json.plan or 'default' }}</td><td>{{ j.json.term or 'default' }}</td>
-  <td>{{ (j.json.start_date or 'now')[:10] }}</td><td>{{ 'no' if j.json.autorenew == false else 'yes' }}</td><td>{{ j.json.reference_id }}</td>
+  {% for j in jobs %}<tr><td><b style="font-weight:500">{{ j.label }}</b></td><td>{{ j.json.plan|label }}</td><td>{{ j.json.term|label }}</td>
+  <td>{{ (j.json.start_date or 'now')[:10] }}</td><td>{{ 'No' if j.json.autorenew == false else 'Yes' }}</td><td>{{ j.json.reference_id }}</td>
   <td>{{ j.json.service_request.eula_recipient_email }}</td></tr>{% endfor %}</table></div>
   <details><summary class="muted" style="cursor:pointer">Requests sent to SPP</summary>
   {% for j in jobs %}<pre style="margin-top:8px">{{ j.method }} {{ j.path }}
@@ -96,10 +96,10 @@ button:disabled{opacity:.4;cursor:not-allowed}[hidden]{display:none!important}
       <button type="button" class="rm" data-rm aria-label="Remove this subscription" hidden>&times;</button>
       <p><label>Customer name <input name="customer_name" list="cust-names" autocomplete="off" style="min-width:260px"></label>
       <label>Customer ID <input name="customer_id" list="cust-ids" autocomplete="off" required></label>
-      <label>Plan <select name="plan"><option value="">(default)</option>{% for p in plans %}<option>{{ p }}</option>{% endfor %}</select></label>
-      <label>Term <select name="term"><option value="">(default)</option>{% for t in terms %}<option>{{ t }}</option>{% endfor %}</select></label></p>
+      <label>Plan <select name="plan">{% for p, l in plans.items() %}<option value="{{ p }}"{{ ' selected' if p == 'ENTERPRISE_NO_CLM' }}>{{ l }}</option>{% endfor %}</select></label>
+      <label>Term <select name="term">{% for t, l in terms.items() %}<option value="{{ t }}"{{ ' selected' if t == 'ONE_YEAR' }}>{{ l }}</option>{% endfor %}</select></label></p>
       <p><label>Start date <input name="start_date" type="date"></label>
-      <label>Auto-renew <select name="autorenew"><option value="">(default: yes)</option><option>true</option><option>false</option></select></label>
+      <label>Auto-renew <select name="autorenew"><option value="true">Yes</option><option value="false" selected>No</option></select></label>
       <label>Reference <input name="reference_id"></label>
       <label>EULA recipient email <input name="eula_recipient_email" type="email"></label></p>
     </fieldset>
@@ -131,7 +131,7 @@ button:disabled{opacity:.4;cursor:not-allowed}[hidden]{display:none!important}
     <p><label>Customer name <input name="customer_name" list="cust-names" autocomplete="off" style="min-width:260px"></label>
       <label>Customer ID <input name="customer_id" list="cust-ids" autocomplete="off" required value="{{ customer_id }}"></label>
     <label>Subscription ID <input name="subscription_id" required value="{{ subscription_id }}"></label></p>
-    <p><label>Term <select name="term"><option value="">(default)</option>{% for t in terms %}<option>{{ t }}</option>{% endfor %}</select></label>
+    <p><label>Term <select name="term">{% for t, l in terms.items() %}<option value="{{ t }}"{{ ' selected' if t == 'ONE_YEAR' }}>{{ l }}</option>{% endfor %}</select></label>
     <label>Start date <input name="start_date" type="date"></label>
     <label>Reference <input name="reference_id"></label></p>
     <p class="muted">Quantity to buy per product. Leave blank to skip.</p>
