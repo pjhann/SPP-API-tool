@@ -17,7 +17,8 @@
 .seg label{margin:0;padding:7px 14px;border-radius:999px;color:var(--ink);font-size:13px;cursor:pointer;display:block}
 .seg input:checked+label{background:var(--ink);color:#fff}
 .seg input:focus-visible+label{outline:2px solid var(--lav)}
-.fview{display:none}
+.fview{display:none}.fview td{white-space:nowrap}
+@media (max-width:560px){.fview th{white-space:normal;padding:4px 8px}.fview td{padding:10px 8px}}
 .fc:has(#fv-month:checked) .fv-month,.fc:has(#fv-quarter:checked) .fv-quarter,.fc:has(#fv-year:checked) .fv-year{display:block}
 </style>
 {% if rep and monthly %}{% set names = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'] %}
