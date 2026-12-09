@@ -46,6 +46,7 @@ from Sectigo's Excel export, users with admin/user roles. See `README.md` for ru
 ## Setup and dev server (for agents and fresh checkouts)
 - Fresh checkout: `pip install -r requirements-dev.txt`. No env files are needed; `data/` is created on first start.
 - Dev server on a given port: `python3 -m flask --app app run --port <port>` (log in as `admin` / `admin`, then set a password).
+- Container locally without `spp-network`: `docker compose -f docker-compose.local.yml up --build`.
 - Validation: `python3 -m pytest -q` (same as `factory/checks.sh`).
 
 ## Software factory

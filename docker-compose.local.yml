@@ -1,0 +1,11 @@
+services:
+  spp-tool:
+    build: .
+    env_file:
+      - path: .env
+        required: false  # optional: the app runs without it (see .env.example)
+    ports:
+      - "127.0.0.1:8100:8100"  # localhost only; put a TLS reverse proxy in front to expose it
+    volumes:
+      - ./data:/app/data  # settings, users, secret key, issuance data, order log
+    restart: unless-stopped
