@@ -20,11 +20,11 @@ Usage:
 <job> is a job id (004-dark-mode) or an issue number (12).
 """
 
-import fcntl
 import json
 import os
 import re
 import subprocess
+import time
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -112,8 +112,21 @@ def load(job_id):
         die(f"no job {job_id}")
     if job_id not in _locks:
         _locks[job_id] = open(job_dir(job_id) / ".lock", "w")
-        fcntl.flock(_locks[job_id], fcntl.LOCK_EX)
+        _lock(_locks[job_id])
     return json.loads(path.read_text())
+
+
+def _lock(f):
+    if os.name == "nt":
+        import msvcrt
+        while True:
+            try:
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                return
+            except OSError:
+                time.sleep(0.2)
+    import fcntl
+    fcntl.flock(f, fcntl.LOCK_EX)
 
 
 def save(job):
