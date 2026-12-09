@@ -541,3 +541,8 @@ def test_subscriptions_csv_template_downloads_and_uploads_cleanly(monkeypatch):
     cols, rows = a.read_csv(r.data)
     jobs, errs = a.parse_subs(rows)
     assert cols[0] == "customer_id" and len(jobs) == 1 and not errs  # the template itself passes the importer's checks
+
+
+def test_login_page_has_icon():
+    r = a.app.test_client().get("/login")
+    assert r.status_code == 200 and b'rel="icon"' in r.data and b"data:image/svg+xml" in r.data
