@@ -14,6 +14,8 @@ branch modifies or deletes a file matching config.json `protected_paths`
 
 import fnmatch
 import json
+import os
+import shutil
 import subprocess
 import sys
 import time
@@ -23,6 +25,8 @@ REPO = Path(__file__).resolve().parents[2]
 FACTORY = REPO / "factory"
 CONFIG = json.loads((FACTORY / "config.json").read_text())
 CHECKS = FACTORY / "checks.sh"
+# On Windows plain `bash` may be WSL's, which can't read Windows paths: use Git's.
+BASH = next((str(d / "bin" / "bash.exe") for d in Path(shutil.which("git")).parents if (d / "bin" / "bash.exe").exists()), "bash") if os.name == "nt" else "bash"
 TAIL = 80
 
 
@@ -54,7 +58,7 @@ def protected_changes(worktree):
 
 def run_checks(worktree):
     start = time.monotonic()
-    res = subprocess.run(["bash", str(CHECKS)], cwd=worktree, capture_output=True, text=True)
+    res = subprocess.run([BASH, str(CHECKS)], cwd=worktree, capture_output=True, text=True)
     return res.returncode, res.stdout + res.stderr, int(time.monotonic() - start)
 
 
