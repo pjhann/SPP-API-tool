@@ -22,6 +22,9 @@ Open http://localhost:8100. The app only listens on this computer (127.0.0.1). T
 machines, put an HTTPS reverse proxy in front of it (and limit login attempts there, e.g. nginx `limit_req`),
 or keep it behind the VPN.
 
+**Locally (no NPM):** on your own computer skip the network step and run
+`docker compose -f docker-compose.local.yml up --build`, then open http://localhost:8100.
+
 **With NPM:** add `spp-network` to NPM's compose file (`networks: [default, spp-network]`, and under `networks:`
 `spp-network: {external: true}`), then make a proxy host with Forward Hostname `spp-tool`, port `8100`, scheme
 `http`. In its Advanced tab set `proxy_read_timeout 900s;`, `proxy_send_timeout 900s;` and
