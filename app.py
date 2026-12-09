@@ -745,57 +745,10 @@ def money(v):
     return f"{v:,.2f}".replace(",", "\u00a0").replace(".", ",") if isinstance(v, (int, float)) else (v or "")
 
 
-# ---------- dashboard: report by customer URI ----------
-REPORT_COLS = ["uri", "customer_id", "customer", "subscription_id", "state", "term", "start_date", "end_date",
-               "plan", "product", "product_name", "purchased", "next_term", "used", "capacity", "overage"]
-
-
-def norm(u):
-    return u.strip().lower().split("://", 1)[-1].rstrip("/")
-
-
+# ---------- dashboard ----------
 def leaves(tree):
     for c in (tree or {}).get("children") or []:
         yield from (leaves(c) if c.get("children") else [c])
-
-
-def build_report(uris):
-    """Rows per customer URI (services[].scm_uri) / subscription / product, plus the URIs that matched nothing.
-    A URI matches the full scm_uri (scheme and trailing slash ignored) or just its last path segment."""
-    wanted = {norm(u): u for u in uris}
-    hits = {k: [] for k in wanted}
-    for c in all_pages("/customers"):
-        for s in c.get("services") or []:
-            su = norm(s.get("scm_uri") or "")
-            for k in wanted:
-                if su and k in (su, su.rsplit("/", 1)[-1]):
-                    hits[k].append((c, s))
-    usage = {}
-    if any(hits.values()):
-        # shortcut: reads every usage record per report, add a /usages filter once its key syntax is confirmed
-        for u in all_pages("/usages"):
-            for leaf in leaves(u.get("items")):
-                usage[((u.get("service") or {}).get("id"), leaf.get("product"))] = leaf
-    rows = []
-    for k, found in hits.items():
-        for c, s in found:
-            r = spp.call("GET", f"/customers/{quote(str(c['id']), safe='')}/servicesubscriptions")
-            r.raise_for_status()
-            sid = s.get("service_id")
-            for sub in rows_of(r.json()):
-                if sid and sub.get("service_id") not in (None, sid):
-                    continue
-                for it in sub.get("items_as_list") or [{}]:
-                    us = usage.get((sid, it.get("product")), {})
-                    rows.append({
-                        "uri": s.get("scm_uri"), "customer_id": c.get("id"), "customer": c.get("name"),
-                        "subscription_id": sub.get("id"), "state": sub.get("state"), "term": sub.get("term"),
-                        "start_date": sub.get("start_date"), "end_date": sub.get("end_date"),
-                        "plan": (sub.get("current_plan") or {}).get("plan"),
-                        "product": it.get("product"), "product_name": it.get("friendly_name"),
-                        "purchased": it.get("current_total"), "next_term": it.get("future_total"),
-                        "used": us.get("used"), "capacity": us.get("capacity"), "overage": us.get("overage")})
-    return rows, [wanted[k] for k, v in hits.items() if not v]
 
 
 def future_estimate(customers, subs, table, special, now):
@@ -851,18 +804,11 @@ def load_forecast():
 @app.get("/dashboard")
 @login_required
 def dashboard():
-    uris = list(dict.fromkeys(u for u in re.split(r"[\s,;]+", request.args.get("uris", "")) if u))
-    if len(uris) > 100:
-        return render_template("dashboard.html", rows=[], cols=REPORT_COLS, error="Max 100 URIs per report.")
-    rows, missing = build_report(uris) if uris else ([], [])
-    if request.args.get("csv"):
-        return csv_response(rows, REPORT_COLS, "report.csv")
     rep, ic = issuance_data(), request.args.get("ic", "")
     monthly = monthly_issued(rep["rows"], ic) if rep else []
     custs = sorted({str(r.get("customer_name")) for r in rep["rows"] if r.get("customer_name")}, key=str.lower) if rep else []
     fc = load_forecast() if request.args.get("forecast") else None
-    return render_template("dashboard.html", rows=rows, cols=REPORT_COLS, missing=missing, uris=uris,
-                           rep=rep, monthly=monthly, ic=ic, custs=custs, fc=fc)
+    return render_template("dashboard.html", rep=rep, monthly=monthly, ic=ic, custs=custs, fc=fc)
 
 
 # ---------- bulk ----------

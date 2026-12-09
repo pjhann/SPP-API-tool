@@ -54,25 +54,17 @@ def test_subscription_defaults():
     assert not errs and body["term"] == "ONE_YEAR" and body["plan"] == "ENTERPRISE_NO_CLM" and body["autorenew"] is False
 
 
-def test_report(monkeypatch):
-    customers = [{"id": "c1", "name": "Acme", "services": [{"service_id": "s1", "scm_uri": "https://cert-manager.com/customer/acme"}]},
-                 {"id": "c2", "name": "Other", "services": [{"service_id": "s2", "scm_uri": "https://cert-manager.com/customer/other"}]}]
-    usages = [{"service": {"id": "s1"}, "items": {"children": [{"product": "PUB_SSL", "children": [
-        {"product": "PUB_SSL_DV_SDC", "used": 3, "capacity": 10, "overage": 0}]}]}}]
-    subs = [{"id": "sub1", "service_id": "s1", "state": "ACTIVE", "current_plan": {"plan": "ENTERPRISE_NO_CLM"},
-             "items_as_list": [{"product": "PUB_SSL_DV_SDC", "current_total": 10}]}]
-    pages = {"/customers": customers, "/usages": usages}
-    monkeypatch.setattr(a, "all_pages", lambda path: pages[path])
-
-    class R:
-        ok, status_code = True, 200
-        def raise_for_status(self): pass
-        def json(self): return subs
-    called = []
-    monkeypatch.setattr(a.spp, "call", lambda m, p, **kw: called.append(p) or R())
-    rows, missing = a.build_report(["ACME", "https://cert-manager.com/customer/nobody/"])
-    assert missing == ["https://cert-manager.com/customer/nobody/"] and called == ["/customers/c1/servicesubscriptions"]
-    assert len(rows) == 1 and rows[0]["purchased"] == 10 and rows[0]["used"] == 3 and rows[0]["plan"] == "ENTERPRISE_NO_CLM"
+def test_dashboard_has_no_customer_report(monkeypatch):
+    def boom(*args, **kw): raise AssertionError("SPP called")
+    monkeypatch.setattr(a, "all_pages", boom)
+    monkeypatch.setattr(a.spp, "call", boom)
+    c = a.app.test_client()
+    with c.session_transaction() as s:
+        s["user"] = "u"
+    r = c.get("/dashboard?uris=acme&csv=1")
+    page = r.get_data(as_text=True)
+    assert r.status_code == 200 and r.mimetype == "text/html" and "Content-Disposition" not in r.headers
+    assert "Customer report" not in page and 'name="uris"' not in page
 
 
 class FakeResp:
