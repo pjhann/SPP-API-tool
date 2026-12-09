@@ -606,6 +606,10 @@ def settings_pricing():
         return redirect(url_for("settings", pricing="invalid"))
     save_settings({**SETTINGS, "pricing": {"own_account": f["own_account"].strip(), "base": ids[0], "reseller": ids[1],
                                            "special": special}})
+    try:
+        os.remove(forecast_file())  # the saved estimate used the old price lists
+    except FileNotFoundError:
+        pass
     app.logger.info("Issuance pricing changed by %s", session["user"])
     return redirect(url_for("settings", pricing="saved"))
 
@@ -624,6 +628,10 @@ DATE_FIELDS = ("issued", "expires", "revoked")
 
 def issuance_file():
     return os.path.join(os.path.dirname(SETTINGS_FILE) or ".", "issuance.json")
+
+
+def forecast_file():
+    return os.path.join(os.path.dirname(SETTINGS_FILE) or ".", "forecast.json")
 
 
 def issuance_data():
@@ -782,6 +790,9 @@ def future_estimate(customers, subs, table, special, now):
     return {v: [(k, *d[k]) for k in sorted(d)] for v, d in views.items()}, missing
 
 
+LOAD_ERROR = "The estimate could not be loaded from SPP. Check the connection in Settings and try again."
+
+
 def load_forecast():
     """Everything the dashboard estimate card shows; reads every customer's subscriptions from SPP."""
     try:
@@ -795,10 +806,33 @@ def load_forecast():
         table, cur, warn = load_prices(cfg)
     except (requests.RequestException, ValueError) as e:
         app.logger.warning("future estimate failed: %s", e)
-        return {"error": "The estimate could not be loaded from SPP. Check the connection in Settings and try again."}
+        return {"error": LOAD_ERROR}
     views, missing = future_estimate(customers, subs, table, [s["name"] for s in cfg["special"]], datetime.now(timezone.utc))
     return {"views": views, "missing": missing, "cur": cur,
             "warn": [w for w in warn if f"'{issuance.RESELLER_GROUP}'" not in w and f"({issuance.RESELLER_GROUP})" not in w]}
+
+
+def forecast_cached():
+    """The saved estimate, or None when there is none or it is unreadable."""
+    try:
+        with open(forecast_file(), encoding="utf-8") as f:
+            fc = json.load(f)
+        return fc if datetime.fromisoformat(fc["updated"]).tzinfo else None  # naive time: cannot age it, so no cache
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def forecast(refresh=False):
+    """What the estimate card shows: the saved copy, reloaded from SPP when asked, missing or over 24 h old."""
+    fc = forecast_cached()
+    if not refresh and fc and datetime.now(timezone.utc) - datetime.fromisoformat(fc["updated"]) <= timedelta(hours=24):
+        return fc
+    new = load_forecast()
+    if "error" in new:
+        return {**fc, **new} if fc else new
+    new = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"), **new}
+    write_private_json(forecast_file(), new)
+    return new
 
 
 @app.get("/dashboard")
@@ -807,8 +841,17 @@ def dashboard():
     rep, ic = issuance_data(), request.args.get("ic", "")
     monthly = monthly_issued(rep["rows"], ic) if rep else []
     custs = sorted({str(r.get("customer_name")) for r in rep["rows"] if r.get("customer_name")}, key=str.lower) if rep else []
-    fc = load_forecast() if request.args.get("forecast") else None
+    fc = None
+    if request.args.get("forecast"):
+        fc = {**(forecast_cached() or {}), "error": LOAD_ERROR} if request.args.get("failed") else forecast()
     return render_template("dashboard.html", rep=rep, monthly=monthly, ic=ic, custs=custs, fc=fc)
+
+
+@app.post("/dashboard/forecast")
+@login_required
+def dashboard_forecast():
+    failed = "error" in forecast(refresh=True)
+    return redirect(url_for("dashboard", forecast=1, failed=1) if failed else url_for("dashboard", forecast=1))
 
 
 # ---------- bulk ----------
