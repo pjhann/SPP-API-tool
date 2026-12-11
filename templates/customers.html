@@ -2,7 +2,7 @@
 <style>
 .crow summary{cursor:pointer;list-style:none;display:grid;gap:16px;align-items:center;padding:12px 14px;background:var(--soft);border-radius:12px;margin-bottom:6px}
 .crow summary::-webkit-details-marker{display:none}
-.crow summary,.chead{grid-template-columns:minmax(0,1.2fr) minmax(0,240px) minmax(0,1fr) minmax(0,220px) minmax(0,140px) auto}
+.crow summary,.chead{grid-template-columns:minmax(0,1.2fr) minmax(0,240px) minmax(140px,1fr) minmax(0,220px) minmax(0,100px) auto}
 .crow summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s}
 .crow[open] summary::after{transform:rotate(45deg)}
 .chead{display:grid;gap:16px;padding:0 14px 6px;font-size:13px;color:#3d4b47}
@@ -19,6 +19,8 @@
 .cfilters summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s}
 .cfilters[open] summary::after{transform:rotate(45deg)}
 .cfilters label select{max-width:100%}
+/* the 240px ID track would squeeze the name column below this width; keep the narrower tracks */
+@media (max-width:1279px){.crow summary,.chead{grid-template-columns:minmax(0,1.2fr) minmax(0,140px) minmax(0,1fr) minmax(0,220px) minmax(0,140px) auto}}
 @media (max-width:820px){.ctools label,.ctools input,.cfilters label,.cfilters select{max-width:100%}.crow summary,.chead{grid-template-columns:1fr auto}.crow summary .hide-sm,.chead .hide-sm{display:none}}
 </style>
 <div class="card">
