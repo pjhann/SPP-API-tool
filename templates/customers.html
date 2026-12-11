@@ -2,7 +2,7 @@
 <style>
 .crow summary{cursor:pointer;list-style:none;display:grid;gap:16px;align-items:center;padding:12px 14px;background:var(--soft);border-radius:12px;margin-bottom:6px}
 .crow summary::-webkit-details-marker{display:none}
-.crow summary,.chead{grid-template-columns:minmax(0,1.2fr) minmax(0,240px) minmax(140px,1fr) minmax(0,220px) minmax(0,100px) auto}
+.crow summary,.chead{grid-template-columns:minmax(0,1fr) minmax(240px,1.2fr) minmax(0,.8fr) minmax(240px,1.2fr) minmax(0,.6fr) auto}
 .crow summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s}
 .crow[open] summary::after{transform:rotate(45deg)}
 .chead{display:grid;gap:16px;padding:0 14px 6px;font-size:13px;color:#3d4b47}
