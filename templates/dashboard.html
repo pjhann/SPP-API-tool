@@ -15,6 +15,8 @@
 .card{--y0:var(--mint-chart);--y1:#2563eb;--y2:#b45309;--y3:#7c3aed}
 .mgrp{height:100%;display:flex;align-items:flex-end;gap:1px}.mgrp .mbar{flex:1;min-width:0}.mgrp .mbar i{width:80%}
 .mgrp .mbar:hover i,.mgrp .mbar:focus i{background:var(--ink)}
+.mgrp:nth-child(12) .tip{right:0}
+@media (max-width:560px){.mscroll{overflow-x:auto;padding-top:24px}.mscroll>div{min-width:640px}}
 .mavg{position:absolute;left:0;right:0;border-top:2px dashed var(--mint-btn);pointer-events:none;z-index:1}
 .mavg span{position:absolute;bottom:2px;font-size:11px;font-weight:600;background:rgba(255,255,255,.85);padding:0 4px;border-radius:4px}
 .mlegend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink);margin:14px 0 0}
@@ -30,7 +32,8 @@
 @media (max-width:560px){.fview th{white-space:normal;padding:4px 8px}.fview td{padding:10px 8px}}
 .fc:has(#fv-month:checked) .fv-month,.fc:has(#fv-quarter:checked) .fv-quarter,.fc:has(#fv-year:checked) .fv-year{display:block}
 </style>
-{% if rep and monthly %}{% set names = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'] %}
+{% set names = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'] %}
+{% if rep and monthly %}
 {% set last = monthly[-1] %}{% set busiest = monthly|sort(attribute=1)|last %}
 <div class="row">
   <div class="stat"><span class="muted">Issued in {{ names[last[0][5:7]|int - 1] }} {{ last[0][:4] }}</span><b>{{ last[1] }}</b>
@@ -56,19 +59,19 @@
   {% if not rep %}
   <p class="muted" style="margin:14px 0 0">No issuance data yet. Upload the Sectigo export under <a href="{{ url_for('issuance_report') }}">Issuance report</a>; it stays saved until it is replaced or deleted.</p>
   {% elif shown %}
-  {% set names = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'] %}
   {% set ns = namespace(mx=0) %}{% for cs, a in shown.values() %}{% set ns.mx = ([ns.mx] + cs|reject('none')|list)|max %}{% endfor %}
-  <div class="mlegend">{% for y in shown %}<span><i style="background:var(--y{{ loop.index0 }})"></i>{{ y }}</span>{% endfor %}</div>
-  <div class="mchart" style="margin-top:20px" role="img" aria-label="Certificates issued per month, {{ ic or 'all customers' }}: {% for y, (cs, a) in shown.items() %}{% for c in cs if c is not none %}{{ names[loop.index0] }} {{ y }} {{ c }}, {% endfor %}{{ y }} average {{ a }}{{ '; ' if not loop.last }}{% endfor %}">
+  <div class="mlegend">{% for y in shown %}<span><i style="background:var(--y{{ loop.index0 }})"></i>{{ y }} · avg {{ shown[y][1] }}</span>{% endfor %}</div>
+  <div class="mscroll"><div>
+  <div class="mchart" style="margin-top:20px" role="img" aria-label="Certificates issued per month, {{ ic or 'all customers' }}: {% for y, (cs, a) in shown.items() %}{% for i in range(12) if cs[i] is not none %}{{ names[i] }} {{ y }} {{ cs[i] }}, {% endfor %}{{ y }} average {{ a }}{{ '; ' if not loop.last }}{% endfor %}">
     {% for i in range(12) %}<div class="mgrp">{% for y, (cs, a) in shown.items() %}{% set c = cs[i] %}
       {% if c is none %}<div class="mbar"></div>{% else %}{% set h = (c / ns.mx * 100) if ns.mx else 0 %}
       <div class="mbar" tabindex="0" style="--h:{{ h }}%"><span class="tip">{{ names[i] }} {{ y }}: {{ c }} certificate{{ 's' if c != 1 }}</span>
         <i style="height:{{ h }}%;background:var(--y{{ loop.index0 }})"></i></div>{% endif %}{% endfor %}
     </div>{% endfor %}
-    {% for y, (cs, a) in shown.items() %}<div class="mavg" style="bottom:{{ (a / ns.mx * 100) if ns.mx else 0 }}%;border-color:var(--y{{ loop.index0 }})">
-      <span style="right:{{ loop.index0 * 76 }}px;color:var(--y{{ loop.index0 }})">{{ y }} {{ a }}</span></div>{% endfor %}
+    {% for y, (cs, a) in shown.items() %}<div class="mavg" style="bottom:{{ (a / ns.mx * 100) if ns.mx else 0 }}%;border-color:var(--y{{ loop.index0 }})"></div>{% endfor %}
   </div>
   <div class="mlabels" aria-hidden="true" style="grid-template-columns:repeat(12,minmax(0,1fr))">{% for n in names %}<span><b>{{ n }}</b></span>{% endfor %}</div>
+  </div></div>
   <details style="margin-top:12px"><summary class="muted" style="cursor:pointer">Show as table</summary>
     <div class="tbl"><table><tr><th>Month</th>{% for y in shown %}<th style="text-align:right">{{ y }}</th>{% endfor %}</tr>
     {% for n in names %}{% set i = loop.index0 %}<tr><td>{{ n }}</td>{% for cs, a in shown.values() %}<td style="text-align:right">{{ '–' if cs[i] is none else cs[i] }}</td>{% endfor %}</tr>{% endfor %}
@@ -77,7 +80,6 @@
   <p class="muted" style="font-size:12px;margin:10px 0 0">From the saved issuance data ({{ rep.name }}), counted by issue date, whatever the certificate's status now. Dashed lines: monthly average.</p>
   {% else %}
   {% set mx = monthly|map(attribute=1)|max %}
-  {% set names = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'] %}
   {% set peak_done = namespace(v=false) %}
   <div class="mchart" role="img" aria-label="Certificates issued per month, {{ ic or 'all customers' }}: {% for m, c in monthly %}{{ names[m[5:7]|int - 1] }} {{ m[:4] }} {{ c }}{{ ', ' if not loop.last }}{% endfor %}">
     {% for m, c in monthly %}{% set h = (c / mx * 100) if mx else 0 %}

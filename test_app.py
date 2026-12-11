@@ -828,3 +828,6 @@ def test_dashboard_compares_years(monkeypatch):
     page = c.get("/dashboard?ic=Bee&cy=2025").get_data(as_text=True)
     assert "Jun 2026 1" in page and "Jan 2026 0" in page and "Jun 2025 3" in page and "Jan 2025 0" in page
     assert 'href="/dashboard?cy=2025">All customers' in page
+    page = c.get("/dashboard?cy=2022").get_data(as_text=True)                # data starts Sep 2022: no Jan-Aug entries
+    assert "Sep 2022 1, Oct 2022 1, Nov 2022 0, Dec 2022 0, 2022 average 0.5" in page and "Jan 2022" not in page
+    assert "2022 · avg 0.5" in page and "2026 · avg 0.7" in page                # averages in the legend
