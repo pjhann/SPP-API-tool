@@ -780,3 +780,51 @@ def test_pricing_save_clears_forecast(monkeypatch, tmp_path):
     form = {"csrf": "t", "own_account": "Mintly Oy", "base": "pl1", "reseller": ""}
     assert "pricing=invalid" in c.post("/settings/pricing", data={**form, "base": "../x"}).location and f.exists()
     assert "pricing=saved" in c.post("/settings/pricing", data=form).location and not f.exists()
+
+
+def year_rows():
+    from datetime import datetime as D
+    issued = [("Acme", (2022, 9)), ("Acme", (2022, 10)), ("Bee", (2023, 6)), ("Acme", (2024, 2)), ("Acme", (2024, 2)),
+              ("Bee", (2024, 11)), ("Acme", (2025, 1)), ("Bee", (2025, 3))] + [("Bee", (2025, 6))] * 3 + \
+             [("Acme", (2026, 1)), ("Bee", (2026, 3)), ("Bee", (2026, 3)), ("Bee", (2026, 6))]
+    return [{"customer_name": n, "issued": D(y, m, 5)} for n, (y, m) in issued]
+
+
+def test_yearly_issued_averages_and_compare_years():
+    rows = year_rows()
+    yr = a.yearly_issued(rows, "", ["2026", "2025", "2022"])
+    assert yr["2026"] == [1, 0, 2, 0, 0, 1] + [None] * 6                     # after the latest data month: None
+    assert yr["2025"] == [1, 0, 1, 0, 0, 3, 0, 0, 0, 0, 0, 0]
+    assert yr["2022"] == [None] * 8 + [1, 1, 0, 0]                           # data starts Sep 2022: earlier months None
+    assert a.avg(yr["2026"]) == 0.7 and a.avg(yr["2025"]) == 0.4 and a.avg(yr["2022"]) == 0.5  # 4/6, 5/12, 2/4
+    assert a.yearly_issued(rows, "Bee", ["2025"])["2025"][:6] == [0, 0, 1, 0, 0, 3]
+    assert a.avg([c for _, c in a.monthly_issued(rows)]) == 0.3              # Jul 2025 - Jun 2026: 4 / 12
+    comparable = ["2025", "2024", "2023", "2022"]
+    assert a.compare_years(["2025", "2024", "2025", "abc", "1999", "2023", "2022", "2026"], comparable) == ["2025", "2024", "2023"]
+    assert a.compare_years(["", "20250", "2026"], comparable) == []
+
+
+def test_dashboard_compares_years(monkeypatch):
+    monkeypatch.setattr(a, "issuance_data", lambda: {"name": "issued.xlsx", "rows": year_rows()})
+    monkeypatch.setattr(a, "forecast_cached", lambda: None)
+    c = a.app.test_client()
+    with c.session_transaction() as s:
+        s["user"] = "u"
+    page = c.get("/dashboard").get_data(as_text=True)
+    assert "4 in the last 12 months" in page and "Jul 2025 0" in page and "Jun 2026 1" in page and "Avg 0.3" in page
+    assert all(f'name="cy" value="{y}">' in page for y in ("2025", "2024", "2023", "2022")) and 'value="2026"' not in page
+    assert "<th>Average</th>" in page and 'class="mlegend"' not in page
+    page = c.get("/dashboard?cy=2025").get_data(as_text=True)
+    assert page.count('class="mgrp"') == 12 and page.count('class="mbar" tabindex="0"') == 6 + 12
+    assert 'name="cy" value="2025" checked' in page and "<span><i" in page
+    assert "Jun 2026 1" in page and "Jun 2025 3" in page and "Jul 2026" not in page and "2026 average 0.7" in page
+    assert '<th style="text-align:right">2026</th><th style="text-align:right">2025</th>' in page
+    assert "<td>Jul</td><td style=\"text-align:right\">–</td>" in page and "<th>Average</th>" in page
+    assert "4 in the last 12 months" in page                                 # subtitle stays on the last 12 months
+    r = c.get("/dashboard?cy=2025&cy=2024&cy=2023&cy=2022&cy=abc&cy=1999")
+    page = r.get_data(as_text=True)
+    assert r.status_code == 200 and page.count('<th style="text-align:right">20') == 4  # 2026 + 2025, 2024, 2023
+    assert "Feb 2024 2" in page and "Jun 2023 1" in page and "2022 average" not in page and "abc" not in page
+    page = c.get("/dashboard?ic=Bee&cy=2025").get_data(as_text=True)
+    assert "Jun 2026 1" in page and "Jan 2026 0" in page and "Jun 2025 3" in page and "Jan 2025 0" in page
+    assert 'href="/dashboard?cy=2025">All customers' in page
