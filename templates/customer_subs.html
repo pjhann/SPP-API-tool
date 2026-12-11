@@ -5,15 +5,17 @@
   <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
     <b style="font-weight:600">Subscription {{ sub.id }}</b>
     <span style="display:flex;align-items:center;gap:8px">
-      <a class="btn" style="padding:6px 14px;font-size:13px" href="{{ url_for('bulk_form', kind='inventory', customer_id=cid, subscription_id=sub.id) }}">Add inventory</a>
+      <a class="btn dark" style="padding:6px 14px;font-size:13px" href="{{ url_for('bulk_form', kind='inventory', customer_id=cid, subscription_id=sub.id) }}">Add inventory</a>
       {% if sub.state %}<span class="pill {{ 'ok' if sub.state == 'ACTIVE' else 'warn' if sub.state == 'SUSPENDED' else 'err' }}">{{ sub.state }}</span>{% endif %}
     </span>
   </div>
-  <p class="muted" style="margin:6px 0 10px;font-size:13px">
-    {{ (sub.current_plan or {}).plan|label if (sub.current_plan or {}).plan else '' }}{% if sub.term %} · {{ sub.term|label }}{% endif %}
-    {% if sub.start_date %} · {{ sub.start_date[:10] }} → {{ (sub.end_date or '')[:10] }}{% endif %}
-    · Auto-renew {{ 'Yes' if sub.autorenew else 'No' }}
-    {% if (sub.details or {}).scm_uri %} · <span style="word-break:break-all">{{ sub.details.scm_uri }}</span>{% endif %}</p>
+  <div class="muted" style="margin:6px 0 10px;font-size:13px">
+    {% if (sub.current_plan or {}).plan %}<div>Plan: {{ sub.current_plan.plan|label }}</div>{% endif %}
+    {% if sub.term %}<div>Term: {{ sub.term|label }}</div>{% endif %}
+    {% if sub.start_date or sub.end_date %}<div>{% if sub.start_date %}<span style="margin-right:16px">Start date: {{ sub.start_date[:10] }}</span>{% endif %}{% if sub.end_date %}End date: {{ sub.end_date[:10] }}{% endif %}</div>{% endif %}
+    <div>Auto renew: {{ 'Yes' if sub.autorenew else 'No' }}</div>
+    {% if (sub.details or {}).scm_uri %}<div style="word-break:break-all">SCM URI: {{ sub.details.scm_uri }}</div>{% endif %}
+  </div>
   {% if sub.inventory %}
   <div class="tbl"><table><tr><th>Product</th><th style="text-align:right">This term</th><th style="text-align:right">Next term</th></tr>
   {% for it in sub.inventory %}<tr><td>{{ it.friendly_name or it.product }}<small class="muted" style="display:block">{{ it.product }}</small></td>

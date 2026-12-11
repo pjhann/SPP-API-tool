@@ -272,10 +272,17 @@ def test_customer_names_and_customers_page(monkeypatch):
     assert c.get("/customers/names.json").get_json() == [{"id": "7", "name": "Acme Oy"}]
     page = c.get("/customers").get_data(as_text=True)
     assert "Acme Oy" in page and "LIMITED" in page and 'data-subs="/customers/7/subscriptions"' in page
-    assert "SCM URI: acme-uri-1" in page and "sub-1" in page and "sub-2" in page  # SCM URI and subscription IDs on the row
+    assert '<span style="display:block">acme-uri-1</span>' in page and "SCM URI: acme-uri-1" not in page  # SCM URI in its own cell
+    assert "sub-1" in page and "sub-2" in page  # subscription IDs on the row
+    head = page[page.index('class="chead"'):]
+    assert [head.index(h) for h in ("Customer name", "Customer ID", "SCM URI", "Subscription ID", "License enforcement")] == \
+        sorted(head.index(h) for h in ("Customer name", "Customer ID", "SCM URI", "Subscription ID", "License enforcement"))
+    assert 'class="btn dark" href="/customers.csv' in page
     assert "Reseller: Elisa Oyj" in page and "2025-01-01" not in page  # reseller named; created/modified no longer shown
     part = c.get("/customers/7/subscriptions").get_data(as_text=True)
-    assert "Subscription sub-1" in part and "Enterprise CLM Std · One year" in part and "Auto-renew Yes" in part and "acme" in part
+    assert "Subscription sub-1" in part and "<div>Plan: Enterprise CLM Std</div>" in part and "<div>Term: One year</div>" in part
+    assert "<div>Auto renew: Yes</div>" in part and ">SCM URI: https://cert-manager.com/customer/acme</div>" in part
+    assert "·" not in part and "→" not in part and "Start date:" not in part and "End date:" not in part  # no dates in this stub
     assert "ENTERPRISE_CLM_STD" not in part and "ONE_YEAR" not in part  # labels, not raw enums
     assert "OV SSL" in part and "Empty family" not in part and "No inventory" not in part  # inventory read from the tree
 
@@ -284,7 +291,8 @@ def test_add_inventory_shortcut(monkeypatch):
     cust = [{"id": 7, "name": "Acme Oy", "partner_account": {"id": "r1"}, "services": []}]
     c = spp_stub(monkeypatch, cust, [{"id": "r1", "name": "Elisa Oyj"}], [{"id": "sub-1", "state": "ACTIVE"}])
     part = c.get("/customers/7/subscriptions").get_data(as_text=True)
-    assert 'href="/bulk/inventory?customer_id=7&amp;subscription_id=sub-1">Add inventory</a>' in part
+    assert 'class="btn dark" style="padding:6px 14px;font-size:13px" href="/bulk/inventory?customer_id=7&amp;subscription_id=sub-1">Add inventory</a>' in part
+    assert "Plan:" not in part and "<div>Auto renew: No</div>" in part
     page = c.get("/bulk/inventory?customer_id=7&subscription_id=sub-1").get_data(as_text=True)
     assert 'name="customer_id" list="cust-ids" autocomplete="off" required value="7"' in page
     assert 'name="subscription_id" required value="sub-1"' in page
@@ -843,7 +851,8 @@ def test_yearly_issued_averages_and_compare_years():
     assert a.yearly_issued(rows, "Bee", ["2025"])["2025"][:6] == [0, 0, 1, 0, 0, 3]
     assert a.avg([c for _, c in a.monthly_issued(rows)]) == 0.3              # Jul 2025 - Jun 2026: 4 / 12
     comparable = ["2025", "2024", "2023", "2022"]
-    assert a.compare_years(["2025", "2024", "2025", "abc", "1999", "2023", "2022", "2026"], comparable) == ["2025", "2024", "2023"]
+    assert a.compare_years(["2025", "2024", "2025", "abc", "1999", "2023", "2022", "2026"], comparable) == ["2025"]
+    assert a.compare_years(["abc", "2026", "2024", "2023"], comparable) == ["2024"]
     assert a.compare_years(["", "20250", "2026"], comparable) == []
 
 
@@ -855,19 +864,21 @@ def test_dashboard_compares_years(monkeypatch):
         s["user"] = "u"
     page = c.get("/dashboard").get_data(as_text=True)
     assert "4 in the last 12 months" in page and "Jul 2025 0" in page and "Jun 2026 1" in page and "Avg 0.3" in page
-    assert all(f'name="cy" value="{y}">' in page for y in ("2025", "2024", "2023", "2022")) and 'value="2026"' not in page
+    assert '<select name="cy"><option value="">No comparison</option>' in page and 'type="checkbox"' not in page
+    assert all(f'<option value="{y}">{y}</option>' in page for y in ("2025", "2024", "2023", "2022")) and 'value="2026"' not in page
+    assert 'aria-label="Customer"' in page and ">Customer<input" not in page
     assert "<th>Average</th>" in page and 'class="mlegend"' not in page
     page = c.get("/dashboard?cy=2025").get_data(as_text=True)
     assert page.count('class="mgrp"') == 12 and page.count('class="mbar" tabindex="0"') == 6 + 12
-    assert 'name="cy" value="2025" checked' in page and "<span><i" in page
+    assert '<option value="2025" selected>2025</option>' in page and "<span><i" in page
     assert "Jun 2026 1" in page and "Jun 2025 3" in page and "Jul 2026" not in page and "2026 average 0.7" in page
     assert '<th style="text-align:right">2026</th><th style="text-align:right">2025</th>' in page
     assert "<td>Jul</td><td style=\"text-align:right\">–</td>" in page and "<th>Average</th>" in page
     assert "4 in the last 12 months" in page                                 # subtitle stays on the last 12 months
     r = c.get("/dashboard?cy=2025&cy=2024&cy=2023&cy=2022&cy=abc&cy=1999")
     page = r.get_data(as_text=True)
-    assert r.status_code == 200 and page.count('<th style="text-align:right">20') == 4  # 2026 + 2025, 2024, 2023
-    assert "Feb 2024 2" in page and "Jun 2023 1" in page and "2022 average" not in page and "abc" not in page
+    assert r.status_code == 200 and page.count('<th style="text-align:right">20') == 2  # 2026 + 2025 only
+    assert "Jun 2025 3" in page and "Feb 2024 2" not in page and "2024 average" not in page and "abc" not in page
     page = c.get("/dashboard?ic=Bee&cy=2025").get_data(as_text=True)
     assert "Jun 2026 1" in page and "Jan 2026 0" in page and "Jun 2025 3" in page and "Jan 2025 0" in page
     assert 'href="/dashboard?cy=2025">All customers' in page

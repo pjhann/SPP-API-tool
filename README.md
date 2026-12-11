@@ -36,9 +36,9 @@ from `.env`) and set a new password straight away. Every account must set its ow
 **Then, as admin:** Settings → enter the SPP partner account ID, API client ID and secret, Test connection,
 Save. For the issuance report, map the price groups to SPP price lists under Settings → Issuance report pricing.
 
-**Certificates issued per month:** the Dashboard chart shows the last 12 months with a dashed average line. Tick
-up to 3 earlier years under "Compare with" to see Jan-Dec bars per year side by side, each with its own average
-line (taken over the months the saved data covers).
+**Certificates issued per month:** the Dashboard chart shows the last 12 months with a dashed average line. Pick
+an earlier year in the "Compare with" dropdown and press Show to see Jan-Dec bars for both years side by side, each
+with its own average line (taken over the months the saved data covers).
 
 **Future income estimate:** on the Dashboard, "Load estimate" assumes all active inventory renews: it counts every
 active subscription by end date (month, quarter, year), valued at current quantity x the ONE_YEAR list price. It uses the same
