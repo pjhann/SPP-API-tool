@@ -21,8 +21,6 @@
 .mavg span{position:absolute;bottom:2px;font-size:11px;font-weight:600;background:rgba(255,255,255,.85);padding:0 4px;border-radius:4px}
 .mlegend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink);margin:14px 0 0}
 .mlegend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-2px}
-.cy{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;margin:0}
-.cy label{margin:0;flex-direction:row;gap:4px;align-items:center;font-size:13px;color:var(--ink)}
 .seg{display:inline-flex;background:var(--soft);border-radius:999px;padding:3px;margin:0 0 12px}
 .seg input{position:absolute;opacity:0;pointer-events:none}
 .seg label{margin:0;padding:7px 14px;border-radius:999px;color:var(--ink);font-size:13px;cursor:pointer;display:block}
@@ -49,11 +47,11 @@
     <div><h2 style="margin-bottom:4px">Certificates issued per month</h2>
     {% if rep %}<p class="muted" style="margin:0">{{ monthly|sum(attribute=1) }} in the last {{ monthly|length }} months · {{ ic or 'All customers' }}</p>{% endif %}</div>
     {% if rep %}<form method="get" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin:0">
-      <label style="margin:0">Customer<input name="ic" list="ic-list" value="{{ ic }}" placeholder="All customers" style="min-width:260px"></label>
+      <input name="ic" list="ic-list" value="{{ ic }}" placeholder="All customers" aria-label="Customer" style="min-width:260px">
       <datalist id="ic-list">{% for c in custs %}<option value="{{ c }}">{% endfor %}</datalist>
+      {% if years %}<label style="margin:0">Compare with<select name="cy" style="font-size:14px"><option value="">No comparison</option>
+        {% for y in years %}<option value="{{ y }}"{{ ' selected' if y in cy }}>{{ y }}</option>{% endfor %}</select></label>{% endif %}
       <button class="dark">Show</button>{% if ic %} <a class="btn" href="{{ url_for('dashboard', cy=cy) }}">All customers</a>{% endif %}
-      {% if years %}<div class="cy" style="flex-basis:100%"><span class="muted">Compare with (up to 3)</span>
-        {% for y in years %}<label><input type="checkbox" name="cy" value="{{ y }}"{{ ' checked' if y in cy }}> {{ y }}</label>{% endfor %}</div>{% endif %}
     </form>{% endif %}
   </div>
   {% if not rep %}

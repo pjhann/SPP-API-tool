@@ -1,10 +1,10 @@
 {% extends "base.html" %}{% block body %}
 <style>
-.crow summary{cursor:pointer;list-style:none;display:grid;grid-template-columns:minmax(0,250px) minmax(0,1fr) minmax(0,250px) minmax(0,140px) auto;gap:16px;align-items:center;padding:12px 14px;background:var(--soft);border-radius:12px;margin-bottom:6px}
+.crow summary{cursor:pointer;list-style:none;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,140px) minmax(0,1fr) minmax(0,220px) minmax(0,140px) auto;gap:16px;align-items:center;padding:12px 14px;background:var(--soft);border-radius:12px;margin-bottom:6px}
 .crow summary::-webkit-details-marker{display:none}
 .crow summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s}
 .crow[open] summary::after{transform:rotate(45deg)}
-.chead{display:grid;grid-template-columns:minmax(0,250px) minmax(0,1fr) minmax(0,250px) minmax(0,140px) auto;gap:16px;padding:0 14px 6px;font-size:12px;color:var(--muted)}
+.chead{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,140px) minmax(0,1fr) minmax(0,220px) minmax(0,140px) auto;gap:16px;padding:0 14px 6px;font-size:13px;color:#3d4b47}
 .chead span:last-child{width:8px}
 .crow summary>span{min-width:0;overflow-wrap:anywhere}
 .crow .uri{display:block;font-size:12px;color:var(--muted);font-weight:400}
@@ -28,7 +28,7 @@
 <label>Search by name<input name="q" value="{{ f.get('q','') }}" placeholder="Part of a customer name"></label>
 <label>Sort<select name="sort">{% for v, t in [('', 'Default order'), ('asc', 'Name A–Z'), ('desc', 'Name Z–A')] %}<option value="{{ v }}" {{ 'selected' if f.get('sort','') == v }}>{{ t }}</option>{% endfor %}</select></label>
 <label>Page size<input name="size" type="number" min="1" value="{{ p.size }}" style="width:7em"></label>
-<button class="dark">Search</button> <a class="btn" href="{{ url_for('customers_csv', **keep) }}">{{ 'Download filtered as CSV' if keep.q or keep.reseller or keep.active or keep.enforcement else 'Download all as CSV' }}</a>
+<button class="dark">Search</button> <a class="btn dark" href="{{ url_for('customers_csv', **keep) }}">{{ 'Download filtered as CSV' if keep.q or keep.reseller or keep.active or keep.enforcement else 'Download all as CSV' }}</a>
 </div>
 <details class="cfilters"{{ ' open' if nf }}><summary>Filters{{ ' (%d)' % nf if nf }}</summary>
 <label>Reseller<select name="reseller"><option value="">All resellers</option>{% for r in resellers %}<option {{ 'selected' if r == sel }}>{{ r }}</option>{% endfor %}</select></label>
@@ -38,12 +38,13 @@
 </form>
 {% if error %}<div class="note err">{{ error }}</div>{% endif %}
 {% if rows %}
-<div class="chead" aria-hidden="true"><span class="hide-sm">Customer ID</span><span>Customer name</span><span class="hide-sm">Subscription ID</span><span class="hide-sm">License enforcement</span><span></span></div>
+<div class="chead" aria-hidden="true"><span>Customer name</span><span class="hide-sm">Customer ID</span><span class="hide-sm">SCM URI</span><span class="hide-sm">Subscription ID</span><span class="hide-sm">License enforcement</span><span></span></div>
 {% for c in rows %}
 <details class="crow">
   {% set svcs = c.services or [] %}
-  <summary><span class="hide-sm cid">{{ c.id }}</span>
-    <span><b style="font-weight:500">{{ c.name }}</b>{% for u in svcs|map(attribute='scm_uri')|select|unique %}<span class="uri">SCM URI: {{ u }}</span>{% endfor %}{% if c.reseller %}<span class="uri">Reseller: {{ c.reseller }}</span>{% endif %}</span>
+  <summary><span><b style="font-weight:500">{{ c.name }}</b>{% if c.reseller %}<span class="uri">Reseller: {{ c.reseller }}</span>{% endif %}</span>
+    <span class="hide-sm cid">{{ c.id }}</span>
+    <span class="hide-sm">{% for u in svcs|map(attribute='scm_uri')|select|unique %}<span style="display:block">{{ u }}</span>{% endfor %}</span>
     <span class="hide-sm cid">{% for s in svcs %}{% for sub in s.service_subscriptions or [] %}<span style="display:block">{{ sub.id }}</span>{% endfor %}{% endfor %}</span>
     <span class="hide-sm">{% if c.license_enforcement %}<span class="pill">{{ c.license_enforcement }}</span>{% endif %}</span></summary>
   <div style="padding:4px 4px 10px">

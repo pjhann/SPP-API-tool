@@ -759,8 +759,8 @@ def yearly_issued(rows, customer="", years=()):
 
 
 def compare_years(values, comparable):
-    """The first 3 distinct `cy` values that are comparable years; anything else is ignored."""
-    return list(dict.fromkeys(v for v in values if v in comparable))[:3]
+    """The first `cy` value that is a comparable year, as a list; anything else is ignored."""
+    return [v for v in values if v in comparable][:1]
 
 
 def avg(counts):
