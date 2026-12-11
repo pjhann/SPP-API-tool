@@ -740,6 +740,32 @@ def monthly_issued(rows, customer="", months=12):
     return [(k, counts.get(k, 0)) for k in reversed(keys)]
 
 
+def yearly_issued(rows, customer="", years=()):
+    """Jan-Dec counts per year ("YYYY"), counted like monthly_issued; months outside the data (before its first or
+    after its latest issue month) are None, so they draw no bar and stay out of the average."""
+    counts, ms = {}, set()
+    for r in rows:
+        m = issuance.month(r.get("issued"))
+        if m:
+            ms.add(m)
+        if m and (not customer or str(r.get("customer_name") or "") == customer):
+            counts[m] = counts.get(m, 0) + 1
+    first, last = min(ms, default=""), max(ms, default="")
+    return {y: [counts.get(k, 0) if first <= k <= last else None for k in (f"{y}-{mo:02d}" for mo in range(1, 13))]
+            for y in years}
+
+
+def compare_years(values, comparable):
+    """The first 3 distinct `cy` values that are comparable years; anything else is ignored."""
+    return list(dict.fromkeys(v for v in values if v in comparable))[:3]
+
+
+def avg(counts):
+    """Mean of the months that have a count (None = not in the data yet), to 1 decimal."""
+    vals = [c for c in counts if c is not None]
+    return round(sum(vals) / len(vals), 1) if vals else 0
+
+
 @app.template_filter("dict_without")
 def dict_without(d, key):
     return {k: v for k, v in d.items() if k != key}
@@ -843,10 +869,14 @@ def dashboard():
     rep, ic = issuance_data(), request.args.get("ic", "")
     monthly = monthly_issued(rep["rows"], ic) if rep else []
     custs = sorted({str(r.get("customer_name")) for r in rep["rows"] if r.get("customer_name")}, key=str.lower) if rep else []
+    years = sorted({issuance.month(r.get("issued"))[:4] for r in rep["rows"] if r.get("issued")} - {""}, reverse=True) if rep else []
+    cy = compare_years(request.args.getlist("cy"), years[1:])
+    shown = yearly_issued(rep["rows"], ic, [years[0]] + sorted(cy, reverse=True)) if cy else {}
     fc = forecast_cached()  # a plain visit shows the saved copy at any age and never calls SPP
     if request.args.get("forecast"):
         fc = {**(fc or {}), "error": LOAD_ERROR} if request.args.get("failed") else forecast()
-    return render_template("dashboard.html", rep=rep, monthly=monthly, ic=ic, custs=custs, fc=fc)
+    return render_template("dashboard.html", rep=rep, monthly=monthly, ic=ic, custs=custs, fc=fc, years=years[1:], cy=cy,
+                           shown={y: (c, avg(c)) for y, c in shown.items()}, mavg=avg([c for _, c in monthly]))
 
 
 @app.post("/dashboard/forecast")
