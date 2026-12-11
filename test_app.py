@@ -703,7 +703,10 @@ def test_dashboard_future_estimate_card(monkeypatch, tmp_path):
     assert "Future income estimate" in page and "Load estimate" in page and 'id="fv-month"' not in page and not calls
     page = c.get("/dashboard?forecast=1").get_data(as_text=True)
     assert "<td>2099-02</td>" in page and "<td>2099 Q1</td>" in page and "30,00" in page and "<td>EUR</td>" in page
-    assert 'id="fv-month" value="month" checked' in page and "Load estimate" not in page
+    assert 'id="fv-year" value="year" checked' in page and "Load estimate" not in page
+    assert page.index('id="fv-year"') < page.index('id="fv-month"')
+    assert '<div class="group">Reports</div>' in page
+    assert page.index('<div class="group">Reports</div>') < page.index('href="/issuance"')
     assert "Perushinnasto" not in page and "Jälleenmyyjä" not in page  # reseller list unset: its warning is hidden
     c, _ = forecast_client(monkeypatch, tmp_path / "nobase", {**BASE, "base": ""})
     page = c.get("/dashboard?forecast=1").get_data(as_text=True)
