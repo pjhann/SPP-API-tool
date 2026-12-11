@@ -705,8 +705,9 @@ def test_dashboard_future_estimate_card(monkeypatch, tmp_path):
     assert "<td>2099-02</td>" in page and "<td>2099 Q1</td>" in page and "30,00" in page and "<td>EUR</td>" in page
     assert 'id="fv-year" value="year" checked' in page and "Load estimate" not in page
     assert page.index('id="fv-year"') < page.index('id="fv-month"')
-    assert '<div class="group">Reports</div>' in page
-    assert page.index('<div class="group">Reports</div>') < page.index('href="/issuance"')
+    menu = ['<div class="group">Customer management</div>', 'href="/customers"', 'href="/bulk/subscriptions"',
+            'href="/bulk/inventory"', '<div class="group">Reports</div>', 'href="/issuance"']
+    assert [page.index(m) for m in menu] == sorted(page.index(m) for m in menu)
     assert "Perushinnasto" not in page and "Jälleenmyyjä" not in page  # reseller list unset: its warning is hidden
     c, _ = forecast_client(monkeypatch, tmp_path / "nobase", {**BASE, "base": ""})
     page = c.get("/dashboard?forecast=1").get_data(as_text=True)
