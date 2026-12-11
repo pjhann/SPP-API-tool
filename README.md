@@ -40,8 +40,8 @@ Save. For the issuance report, map the price groups to SPP price lists under Set
 up to 3 earlier years under "Compare with" to see Jan-Dec bars per year side by side, each with its own average
 line (taken over the months the saved data covers).
 
-**Future income estimate:** on the Dashboard, "Load estimate" counts active auto-renewing subscriptions by end
-date (month, quarter, year), priced as inventory held for the next term x the ONE_YEAR list price. It uses the same
+**Future income estimate:** on the Dashboard, "Load estimate" assumes all active inventory renews: it counts every
+active subscription by end date (month, quarter, year), valued at current quantity x the ONE_YEAR list price. It uses the same
 Settings price mapping: a special customer's list, otherwise the base list. The Dashboard shows the last saved
 estimate when it opens, with its Updated time; Refresh reloads it from SPP. "Load estimate" appears only when nothing
 is saved.

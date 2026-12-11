@@ -1,5 +1,6 @@
 """SPP bulk tool: browse customers, bulk-add subscriptions and inventory from CSV."""
-import csv, hmac, io, json, logging, os, re, secrets, time
+import csv, hmac, io, json, logging, os, re, secrets, threading, time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from urllib.parse import quote
@@ -133,21 +134,23 @@ MAX_ROWS = 500  # shortcut: runs inside one request, upgrade to a background job
 class SPP:
     def __init__(self, over=None):  # over: unsaved settings, used by "Test connection"
         self.over, self._tok, self._exp = over or {}, None, 0
+        self._lock = threading.Lock()  # parallel callers share one token fetch
 
     def c(self, k):
         return self.over[k] if k in self.over else conf(k)
 
     def token(self):
-        if not self._tok or time.time() > self._exp - 60:
-            if not (self.c("client_id") and self.c("client_secret")):
-                raise requests.RequestException("API client ID and secret are not set, see Settings")
-            r = requests.post(self.c("token_url"), timeout=30, data={
-                "grant_type": "client_credentials",
-                "client_id": self.c("client_id"), "client_secret": self.c("client_secret")})
-            r.raise_for_status()
-            j = r.json()
-            self._tok, self._exp = j["access_token"], time.time() + j.get("expires_in", 300)
-        return self._tok
+        with self._lock:
+            if not self._tok or time.time() > self._exp - 60:
+                if not (self.c("client_id") and self.c("client_secret")):
+                    raise requests.RequestException("API client ID and secret are not set, see Settings")
+                r = requests.post(self.c("token_url"), timeout=30, data={
+                    "grant_type": "client_credentials",
+                    "client_id": self.c("client_id"), "client_secret": self.c("client_secret")})
+                r.raise_for_status()
+                j = r.json()
+                self._tok, self._exp = j["access_token"], time.time() + j.get("expires_in", 300)
+            return self._tok
 
     def call(self, method, path, **kw):
         refreshed = False
@@ -788,8 +791,8 @@ def leaves(tree):
 
 
 def future_estimate(customers, subs, table, special, now):
-    """Renewal income of active auto-renewing subscriptions by end_date: {"month"|"quarter"|"year": [(period, subs, amount)]},
-    plus how many products had no price. subs: {customer id: [subscription]}; price = future_total x list price."""
+    """Renewal income of all active subscriptions, assumed to renew, by end_date: {"month"|"quarter"|"year": [(period, subs, amount)]},
+    plus how many products had no price. subs: {customer id: [subscription]}; price = current_total x list price."""
     views, missing = {"month": {}, "quarter": {}, "year": {}}, 0
     for c in customers:
         group = issuance.price_group(c.get("name"), "", special, "").lower()
@@ -799,9 +802,9 @@ def future_estimate(customers, subs, table, special, now):
             except (TypeError, ValueError):
                 continue
             end = end if end.tzinfo else end.replace(tzinfo=timezone.utc)
-            if s.get("state") != "ACTIVE" or s.get("autorenew") is not True or end <= now:
+            if s.get("state") != "ACTIVE" or end <= now:
                 continue
-            items = [(i.get("product"), num(i.get("future_total")))
+            items = [(i.get("product"), num(i.get("current_total")))
                      for i in s.get("items_as_list") or [x for x in leaves(s.get("items")) if x.get("product")]]
             items = [(p, n) for p, n in items if n and n > 0]
             if not items:
@@ -825,11 +828,14 @@ def load_forecast():
     """Everything the dashboard estimate card shows; reads every customer's subscriptions from SPP."""
     try:
         customers = all_pages("/customers")
-        subs = {}
-        for c in customers:
+
+        def fetch(c):
             r = spp.call("GET", f"/customers/{quote(str(c.get('id')), safe='')}/servicesubscriptions")
             r.raise_for_status()
-            subs[c.get("id")] = rows_of(r.json())
+            return rows_of(r.json())
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            subs = {c.get("id"): rows for c, rows in zip(customers, pool.map(fetch, customers))}
         cfg = pricing()
         table, cur, warn = load_prices(cfg)
     except (requests.RequestException, ValueError) as e:

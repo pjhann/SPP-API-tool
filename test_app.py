@@ -638,20 +638,21 @@ def test_future_estimate_groups_filters_and_prices():
     now = datetime(2026, 12, 1, tzinfo=timezone.utc)
     sub = lambda end, inv, **kw: {"state": "ACTIVE", "autorenew": True, "end_date": end, "items_as_list": inv, **kw}
     custs = [{"id": 1, "name": "Acme"}, {"id": 2, "name": "kesko corporation"}]
-    subs = {1: [sub("2027-02-15T00:00:00Z", [{"product": "A", "future_total": 3}]),
-                sub("2027-03-01T00:00:00Z", [{"product": "A", "future_total": "2"}, {"product": "NOPRICE", "future_total": 5}]),
-                sub("2027-08-01T00:00:00Z", [{"product": "A", "future_total": 1}], autorenew=False),
-                sub("2027-08-01T00:00:00Z", [{"product": "A", "future_total": 1}], state="SUSPENDED"),
-                sub("2026-11-01T00:00:00Z", [{"product": "A", "future_total": 1}]),
-                sub("not a date", [{"product": "A", "future_total": 1}]),
-                sub("2027-08-01T00:00:00Z", [{"product": "A", "future_total": 0}, {"product": "A"}, {"product": "A", "future_total": "x"}]),
-                sub("2028-01-10T00:00:00Z", None, items={"children": [{"children": [{"product": "A", "future_total": 1}]}]})],
-            2: [sub("2027-02-20T00:00:00Z", [{"product": "A", "future_total": 1}])]}
+    subs = {1: [sub("2027-02-15T00:00:00Z", [{"product": "A", "current_total": 3}]),
+                sub("2027-03-01T00:00:00Z", [{"product": "A", "current_total": "2"}, {"product": "NOPRICE", "current_total": 5}]),
+                sub("2027-08-01T00:00:00Z", [{"product": "A", "current_total": 1, "future_total": 99}], autorenew=False),  # counted, by current_total
+                sub("2027-09-01T00:00:00Z", [{"product": "A", "future_total": 4}]),  # future_total only: adds nothing
+                sub("2027-08-01T00:00:00Z", [{"product": "A", "current_total": 1}], state="SUSPENDED"),
+                sub("2026-11-01T00:00:00Z", [{"product": "A", "current_total": 1}]),
+                sub("not a date", [{"product": "A", "current_total": 1}]),
+                sub("2027-08-01T00:00:00Z", [{"product": "A", "current_total": 0}, {"product": "A"}, {"product": "A", "current_total": "x"}]),
+                sub("2028-01-10T00:00:00Z", None, items={"children": [{"children": [{"product": "A", "current_total": 1}]}]})],
+            2: [sub("2027-02-20T00:00:00Z", [{"product": "A", "current_total": 1}])]}
     table = {"perushinnasto": {"A": 10.0}, "kesko corporation": {"A": 7.0}}
     views, missing = a.future_estimate(custs, subs, table, ["Kesko Corporation"], now)
-    assert views["month"] == [("2027-02", 2, 37.0), ("2027-03", 1, 20.0), ("2028-01", 1, 10.0)]  # Kesko: own list, 1 x 7
-    assert views["quarter"] == [("2027 Q1", 3, 57.0), ("2028 Q1", 1, 10.0)]
-    assert views["year"] == [("2027", 3, 57.0), ("2028", 1, 10.0)]
+    assert views["month"] == [("2027-02", 2, 37.0), ("2027-03", 1, 20.0), ("2027-08", 1, 10.0), ("2028-01", 1, 10.0)]  # Kesko: own list, 1 x 7
+    assert views["quarter"] == [("2027 Q1", 3, 57.0), ("2027 Q3", 1, 10.0), ("2028 Q1", 1, 10.0)]
+    assert views["year"] == [("2027", 4, 67.0), ("2028", 1, 10.0)]
     assert missing == 1
     one, _ = a.future_estimate(custs[:1], {1: subs[1][:1]}, table, [], now)
     assert (one["month"], one["quarter"], one["year"]) == ([("2027-02", 1, 30.0)], [("2027 Q1", 1, 30.0)], [("2027", 1, 30.0)])
@@ -677,7 +678,7 @@ def forecast_client(monkeypatch, tmp_path, pricing, fail=False, products=("A",))
             return R({"name": "Base", "currency": "EUR", "term_items": [{"term": "ONE_YEAR", "items_as_list": [{"product": "A", "price": "10"}]}]})
         assert p == "/customers/7/servicesubscriptions"
         return R([{"state": "ACTIVE", "autorenew": True, "end_date": "2099-02-15T00:00:00Z",
-                   "items_as_list": [{"product": p, "future_total": 3} for p in products]}])
+                   "items_as_list": [{"product": p, "current_total": 3} for p in products]}])
     monkeypatch.setattr(a.spp, "call", call)
     c = a.app.test_client()
     with c.session_transaction() as s:
@@ -711,6 +712,48 @@ def test_dashboard_future_estimate_survives_spp_failure(monkeypatch, tmp_path):
     assert not (tmp_path / "forecast.json").exists()  # errors are never saved
     r = c.post("/dashboard/forecast", data={"csrf": "t"})
     assert r.location.endswith("/dashboard?forecast=1&failed=1") and not (tmp_path / "forecast.json").exists()
+
+
+def test_dashboard_future_estimate_keeps_saved_copy_when_one_customer_fails(monkeypatch, tmp_path):
+    c, calls = forecast_client(monkeypatch, tmp_path, BASE)
+    f = tmp_path / "forecast.json"
+    old = (a.datetime.now(a.timezone.utc) - a.timedelta(hours=25)).isoformat(timespec="seconds")
+    f.write_text(json.dumps({"updated": old, "views": {"month": [["2098-01", 9, 1.0]], "quarter": [], "year": []},
+                             "missing": 0, "cur": "EUR", "warn": []}))
+    saved, call = f.read_text(), a.spp.call
+
+    def many(m, p, params=None, **kw):  # 8 customers; customer 5's subscriptions fail
+        if p == "/customers":
+            r = call(m, p, params)
+            r.body = [{"id": i, "name": f"C{i}"} for i in range(1, 9)] if r.body else []
+            return r
+        r = call(m, "/customers/7/servicesubscriptions")
+        if p == "/customers/5/servicesubscriptions":
+            r.raise_for_status = lambda: (_ for _ in ()).throw(a.requests.HTTPError("500"))
+        return r
+    monkeypatch.setattr(a.spp, "call", many)
+    page = c.get("/dashboard?forecast=1").get_data(as_text=True)
+    assert "could not be loaded from SPP" in page and "<td>2098-01</td>" in page and f.read_text() == saved
+
+
+def test_spp_token_fetched_once_across_threads(monkeypatch):
+    import threading, time
+    posts, go = [], threading.Event()
+
+    def post(*args, **kw):
+        posts.append(1)
+        time.sleep(0.05)  # let the other threads reach token() while this fetch runs
+        return type("R", (), {"raise_for_status": lambda s: None, "json": lambda s: {"access_token": "tok", "expires_in": 300}})()
+    monkeypatch.setattr(a.requests, "post", post)
+    s = a.SPP({"client_id": "id", "client_secret": "sec", "token_url": "https://t"})
+    out = []
+    ts = [threading.Thread(target=lambda: (go.wait(), out.append(s.token()))) for _ in range(8)]
+    for t in ts:
+        t.start()
+    go.set()
+    for t in ts:
+        t.join()
+    assert out == ["tok"] * 8 and len(posts) == 1
 
 
 def test_dashboard_future_estimate_is_cached(monkeypatch, tmp_path):
