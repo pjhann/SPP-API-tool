@@ -26,7 +26,7 @@
 .seg label{margin:0;padding:7px 14px;border-radius:999px;color:var(--ink);font-size:13px;cursor:pointer;display:block}
 .seg input:checked+label{background:var(--ink);color:#fff}
 .seg input:focus-visible+label{outline:2px solid var(--lav)}
-.fview{display:none}.fview td{white-space:nowrap}
+.fview{display:none}.fview td{white-space:nowrap}.fview th:first-child{width:100%}
 @media (max-width:560px){.fview th{white-space:normal;padding:4px 8px}.fview td{padding:10px 8px}}
 .fc:has(#fv-month:checked) .fv-month,.fc:has(#fv-quarter:checked) .fv-quarter,.fc:has(#fv-year:checked) .fv-year{display:block}
 </style>
@@ -115,9 +115,9 @@
   {% for w in fc.warn %}<div class="note warn" style="margin:10px 0">{{ w }}</div>{% endfor %}
   {% if fc.missing %}<div class="note warn" style="margin:10px 0">{{ fc.missing }} product{{ 's' if fc.missing != 1 }} had no price and add{{ 's' if fc.missing == 1 }} 0 to the estimate.</div>{% endif %}
   <div class="seg" role="radiogroup" aria-label="Period" style="margin-top:10px">
-    {% for v in ('month', 'quarter', 'year') %}<input type="radio" name="fview" id="fv-{{ v }}" value="{{ v }}"{{ ' checked' if loop.first }}><label for="fv-{{ v }}">{{ v|capitalize }}</label>{% endfor %}
+    {% for v in ('year', 'quarter', 'month') %}<input type="radio" name="fview" id="fv-{{ v }}" value="{{ v }}"{{ ' checked' if loop.first }}><label for="fv-{{ v }}">{{ v|capitalize }}</label>{% endfor %}
   </div>
-  {% for v in ('month', 'quarter', 'year') %}
+  {% for v in ('year', 'quarter', 'month') %}
   <div class="tbl fview fv-{{ v }}"><table><tr><th>Period</th><th style="text-align:right">Renewing subscriptions</th><th style="text-align:right">Estimated amount</th><th>Currency</th></tr>
   {% for p, n, amt in fc.views[v] %}<tr><td>{{ p }}</td><td style="text-align:right">{{ n }}</td><td style="text-align:right">{{ amt|money }}</td><td>{{ fc.cur }}</td></tr>
   {% else %}<tr><td colspan="4" class="muted">No active subscriptions with inventory and a future end date.</td></tr>{% endfor %}</table></div>
