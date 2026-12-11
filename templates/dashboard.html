@@ -49,7 +49,7 @@
     {% if rep %}<form method="get" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin:0">
       <input name="ic" list="ic-list" value="{{ ic }}" placeholder="All customers" aria-label="Customer" style="min-width:260px">
       <datalist id="ic-list">{% for c in custs %}<option value="{{ c }}">{% endfor %}</datalist>
-      {% if years %}<label style="margin:0">Compare with<select name="cy"><option value="">No comparison</option>
+      {% if years %}<label style="margin:0">Compare with<select name="cy" style="font-size:14px"><option value="">No comparison</option>
         {% for y in years %}<option value="{{ y }}"{{ ' selected' if y in cy }}>{{ y }}</option>{% endfor %}</select></label>{% endif %}
       <button class="dark">Show</button>{% if ic %} <a class="btn" href="{{ url_for('dashboard', cy=cy) }}">All customers</a>{% endif %}
     </form>{% endif %}

@@ -864,7 +864,7 @@ def test_dashboard_compares_years(monkeypatch):
         s["user"] = "u"
     page = c.get("/dashboard").get_data(as_text=True)
     assert "4 in the last 12 months" in page and "Jul 2025 0" in page and "Jun 2026 1" in page and "Avg 0.3" in page
-    assert '<select name="cy"><option value="">No comparison</option>' in page and 'type="checkbox"' not in page
+    assert '<select name="cy" style="font-size:14px"><option value="">No comparison</option>' in page and 'type="checkbox"' not in page
     assert all(f'<option value="{y}">{y}</option>' in page for y in ("2025", "2024", "2023", "2022")) and 'value="2026"' not in page
     assert 'aria-label="Customer"' in page and ">Customer<input" not in page
     assert "<th>Average</th>" in page and 'class="mlegend"' not in page
