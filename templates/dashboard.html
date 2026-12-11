@@ -122,9 +122,9 @@
   {% for v in ('month', 'quarter', 'year') %}
   <div class="tbl fview fv-{{ v }}"><table><tr><th>Period</th><th style="text-align:right">Renewing subscriptions</th><th style="text-align:right">Estimated amount</th><th>Currency</th></tr>
   {% for p, n, amt in fc.views[v] %}<tr><td>{{ p }}</td><td style="text-align:right">{{ n }}</td><td style="text-align:right">{{ amt|money }}</td><td>{{ fc.cur }}</td></tr>
-  {% else %}<tr><td colspan="4" class="muted">No active auto-renewing subscriptions with inventory for the next term.</td></tr>{% endfor %}</table></div>
+  {% else %}<tr><td colspan="4" class="muted">No active subscriptions with inventory and a future end date.</td></tr>{% endfor %}</table></div>
   {% endfor %}
-  <p class="muted" style="font-size:12px;margin:10px 0 0">Active auto-renewing subscriptions, inventory held for the next term x ONE_YEAR list price.</p>
+  <p class="muted" style="font-size:12px;margin:10px 0 0">All active subscriptions with inventory, assumed to renew: current quantity x ONE_YEAR list price.</p>
   {% endif %}
 </div>
 <script>
