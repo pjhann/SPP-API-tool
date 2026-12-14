@@ -804,7 +804,7 @@ def future_estimate(customers, subs, table, special, now):
             end = end if end.tzinfo else end.replace(tzinfo=timezone.utc)
             if s.get("state") != "ACTIVE" or end <= now:
                 continue
-            items = [(i.get("product"), num(i.get("current_total")))
+            items = [(i.get("product"), num(i.get("current_total", i.get("total"))))  # the list endpoint sends "total"
                      for i in s.get("items_as_list") or [x for x in leaves(s.get("items")) if x.get("product")]]
             items = [(p, n) for p, n in items if n and n > 0]
             if not items:
