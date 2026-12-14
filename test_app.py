@@ -666,6 +666,13 @@ def test_future_estimate_groups_filters_and_prices():
     assert (one["month"], one["quarter"], one["year"]) == ([("2027-02", 1, 30.0)], [("2027 Q1", 1, 30.0)], [("2027", 1, 30.0)])
 
 
+def test_future_estimate_reads_total_from_list_endpoint():
+    from datetime import datetime, timezone
+    s = {"state": "ACTIVE", "end_date": "2027-02-15T00:00:00Z", "items_as_list": [{"product": "A", "total": 2}]}
+    views, _ = a.future_estimate([{"id": 1, "name": "Acme"}], {1: [s]}, {"perushinnasto": {"A": 10.0}}, [], datetime(2026, 12, 1, tzinfo=timezone.utc))
+    assert views["year"] == [("2027", 1, 20.0)]
+
+
 def forecast_client(monkeypatch, tmp_path, pricing, fail=False, products=("A",)):
     monkeypatch.setattr(a, "SETTINGS_FILE", str(tmp_path / "settings.json"))
     monkeypatch.setattr(a, "SETTINGS", {"pricing": pricing})
