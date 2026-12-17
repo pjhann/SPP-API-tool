@@ -5,6 +5,7 @@ os.environ.update(SECRET_KEY="x", APP_USER="u", APP_PASSWORD="p", SPP_ACCOUNT_ID
 import csv
 import io
 import json
+import time
 import pytest
 import app as a
 
@@ -61,6 +62,7 @@ def test_dashboard_has_no_customer_report(monkeypatch):
     c = a.app.test_client()
     with c.session_transaction() as s:
         s["user"] = "u"
+        s["login_at"] = int(time.time())
     r = c.get("/dashboard?uris=acme&csv=1")
     page = r.get_data(as_text=True)
     assert r.status_code == 200 and r.mimetype == "text/html" and "Content-Disposition" not in r.headers
@@ -126,6 +128,7 @@ def test_inventory_preview_shows_price(monkeypatch):
     c = a.app.test_client()
     with c.session_transaction() as s:
         s["user"], s["csrf"] = "u", "t"
+        s["login_at"] = int(time.time())
     form = {"csrf": "t", "customer_id": "7", "subscription_id": "9", "qty_PUB_SSL_OV_WC": "3", "qty_PRIV_SSL_WC": "2"}
     page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
     sent = [{"product": "PUB_SSL_OV_WC", "current_total": 3, "future_total": 11},   # 8 held next term + 3 bought
@@ -167,6 +170,7 @@ def test_settings(monkeypatch, tmp_path):
     c = a.app.test_client()
     with c.session_transaction() as s:
         s["user"], s["csrf"] = "u", "t"
+        s["login_at"] = int(time.time())
     form = {"csrf": "t", "account_id": "acc-2", "client_id": "cid2", "client_secret": "", "action": "test",
             "token_url": "https://auth.example/token", "base_url": "https://api.example/partner"}
     page = c.get("/settings").get_data(as_text=True)
@@ -187,6 +191,7 @@ def test_multiple_subscriptions_from_form(monkeypatch):
     c = a.app.test_client()
     with c.session_transaction() as s:
         s["user"], s["csrf"] = "u", "t"
+        s["login_at"] = int(time.time())
 
     def form(n, **over):
         d = {k: [""] * n for k in ("customer_id", *a.SUB_FIELDS)}
@@ -221,6 +226,7 @@ def test_orders_are_logged_with_customer_name(monkeypatch, tmp_path):
     c = a.app.test_client()
     with c.session_transaction() as s:
         s["user"], s["csrf"] = "u", "t"
+        s["login_at"] = int(time.time())
     page = c.post("/bulk/subscriptions/preview", data={"csrf": "t", "customer_id": "7", "customer_name": "typed, not sent",
                                                        "plan": "ENTERPRISE_NO_CLM"}, follow_redirects=True).get_data(as_text=True)
     assert "customer 7 (Acme Oy)" in page and "typed, not sent" not in page
@@ -256,6 +262,7 @@ def spp_stub(monkeypatch, cust, resellers, subs=None):
     c = a.app.test_client()
     with c.session_transaction() as s:
         s["user"] = "u"
+        s["login_at"] = int(time.time())
     return c
 
 
@@ -461,6 +468,7 @@ def test_subscription_recap_and_inventory_csv(monkeypatch, tmp_path):
     c = a.app.test_client()
     with c.session_transaction() as s:
         s["user"], s["csrf"] = "u", "t"
+        s["login_at"] = int(time.time())
     page = c.post("/bulk/subscriptions/preview", data={"csrf": "t", "customer_id": "7", "plan": "ENTERPRISE_CLM_STD"}, follow_redirects=True).get_data(as_text=True)
     token = page.split('name="token" value="')[1].split('"')[0]
     page = c.post("/bulk/run", data={"csrf": "t", "token": token}, follow_redirects=True).get_data(as_text=True)
@@ -475,6 +483,7 @@ def test_subscription_recap_and_inventory_csv(monkeypatch, tmp_path):
     a.save_users({"u": {"hash": None, "role": "admin"}, "other": {"hash": a.generate_password_hash("pw-other-1"), "role": "user"}})
     with c.session_transaction() as s:
         s["user"] = "other"
+        s["login_at"] = int(time.time())
     assert c.get(f"/bulk/results/{token}/inventory.csv").status_code == 404
 
 
@@ -524,6 +533,7 @@ def test_back_and_refresh_do_not_resubmit(monkeypatch, tmp_path):
     c = a.app.test_client()
     with c.session_transaction() as s:
         s["user"], s["csrf"] = "u", "t"
+        s["login_at"] = int(time.time())
     r = c.post("/bulk/subscriptions/preview", data={"csrf": "t", "customer_id": "7"})
     assert r.status_code == 302 and "/bulk/subscriptions/preview/" in r.location   # the preview is a GET page
     preview, token = r.location, r.location.rsplit("/", 1)[1]
@@ -584,6 +594,7 @@ def test_big_csv_rejected_before_reading_and_logins_expire(monkeypatch):
     c = a.app.test_client()
     with c.session_transaction() as s:
         s["user"], s["csrf"] = "u", "t"
+        s["login_at"] = int(time.time())
     big, before = io.BytesIO(b"customer_id\n" + b"7\n" * (a.MAX_CSV_BYTES // 2)), len(a.STORE)
     page = c.post("/bulk/subscriptions/preview", data={"csrf": "t", "file": (big, "big.csv")}).get_data(as_text=True)
     assert "at most 2 MB" in page and len(a.STORE) == before  # rejected, nothing parsed or stored
@@ -591,7 +602,23 @@ def test_big_csv_rejected_before_reading_and_logins_expire(monkeypatch):
         s.clear(); s["csrf"] = "t"
     r = c.post("/login", data={"csrf": "t", "user": "u", "password": "p"})
     cookie = r.headers["Set-Cookie"]
-    assert r.status_code == 302 and "Expires=" in cookie and a.app.permanent_session_lifetime.total_seconds() == 8 * 3600
+    assert r.status_code == 302 and "Expires=" not in cookie and "Max-Age=" not in cookie
+    assert a.app.permanent_session_lifetime.total_seconds() == 8 * 3600
+
+
+@pytest.mark.parametrize("age, status", [(None, 302), (8 * 3600 + 1, 302), (0, 200)])
+def test_login_ends_8h_after_login_and_old_cookies_are_rejected(age, status):
+    c = a.app.test_client()
+    with c.session_transaction() as s:
+        s["user"] = "u"
+        if age is not None:  # None: a cookie from before login_at existed
+            s["login_at"] = int(time.time()) - age
+    r = c.get("/dashboard")
+    assert r.status_code == status
+    if status == 302:
+        assert r.headers["Location"].endswith("/login")
+        with c.session_transaction() as s:
+            assert "user" not in s
 
 
 @pytest.mark.parametrize("raw", [
@@ -640,6 +667,7 @@ def test_subscription_form_labels_and_defaults(monkeypatch):
     c = a.app.test_client()
     with c.session_transaction() as s:
         s["user"], s["csrf"] = "u", "t"
+        s["login_at"] = int(time.time())
     page = c.get("/bulk/subscriptions").get_data(as_text=True)
     assert '<option value="ONE_YEAR" selected>One year' in page and '<option value="ENTERPRISE_NO_CLM" selected>Enterprise No CLM' in page
     assert 'value="false" selected>No' in page and "(default" not in page
@@ -712,6 +740,7 @@ def forecast_client(monkeypatch, tmp_path, pricing, fail=False, products=("A",))
     c = a.app.test_client()
     with c.session_transaction() as s:
         s["user"], s["csrf"] = "u", "t"
+        s["login_at"] = int(time.time())
     return c, calls
 
 
@@ -887,6 +916,7 @@ def test_dashboard_compares_years(monkeypatch):
     c = a.app.test_client()
     with c.session_transaction() as s:
         s["user"] = "u"
+        s["login_at"] = int(time.time())
     page = c.get("/dashboard").get_data(as_text=True)
     assert "4 in the last 12 months" in page and "Jul 2025 0" in page and "Jun 2026 1" in page and "Avg 0.3" in page
     assert '<select name="cy" style="font-size:14px"><option value="">No comparison</option>' in page and 'type="checkbox"' not in page
