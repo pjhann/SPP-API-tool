@@ -272,7 +272,8 @@ def test_customer_names_and_customers_page(monkeypatch):
     assert c.get("/customers/names.json").get_json() == [{"id": "7", "name": "Acme Oy"}]
     page = c.get("/customers").get_data(as_text=True)
     assert "Acme Oy" in page and "LIMITED" in page and 'data-subs="/customers/7/subscriptions"' in page
-    assert '<span style="display:block">acme-uri-1</span>' in page and "SCM URI: acme-uri-1" not in page  # SCM URI in its own cell
+    assert '<a style="display:block" href="https://cert-manager.com/customer/acme-uri-1" target="_blank" rel="noopener">acme-uri-1</a>' in page
+    assert "SCM URI: acme-uri-1" not in page  # SCM URI in its own cell, linked to the portal
     assert "sub-1" in page and "sub-2" in page  # subscription IDs on the row
     head = page[page.index('class="chead"'):]
     assert [head.index(h) for h in ("Customer name", "Customer ID", "SCM URI", "Subscription ID", "License enforcement")] == \
@@ -281,10 +282,23 @@ def test_customer_names_and_customers_page(monkeypatch):
     assert "Reseller: Elisa Oyj" in page and "2025-01-01" not in page  # reseller named; created/modified no longer shown
     part = c.get("/customers/7/subscriptions").get_data(as_text=True)
     assert "Subscription sub-1" in part and "<div>Plan: Enterprise CLM Std</div>" in part and "<div>Term: One year</div>" in part
-    assert "<div>Auto renew: Yes</div>" in part and ">SCM URI: https://cert-manager.com/customer/acme</div>" in part
+    assert "<div>Auto renew: Yes</div>" in part and '>SCM URI: <a href="https://cert-manager.com/customer/acme" target="_blank" rel="noopener">https://cert-manager.com/customer/acme</a></div>' in part
     assert "·" not in part and "→" not in part and "Start date:" not in part and "End date:" not in part  # no dates in this stub
     assert "ENTERPRISE_CLM_STD" not in part and "ONE_YEAR" not in part  # labels, not raw enums
     assert "OV SSL" in part and "Empty family" not in part and "No inventory" not in part  # inventory read from the tree
+
+
+def test_scm_url_filter(monkeypatch):
+    f = a.app.jinja_env.filters["scm_url"]
+    assert f("acme-uri-1") == "https://cert-manager.com/customer/acme-uri-1"
+    assert f("https://cert-manager.com/customer/acme") == "https://cert-manager.com/customer/acme"
+    assert f("https://evil.example/x") == "https://cert-manager.com/customer/https%3A%2F%2Fevil.example%2Fx"
+    assert f("//evil.example") == "https://cert-manager.com/customer/%2F%2Fevil.example"
+    assert f('a"><script>') == "https://cert-manager.com/customer/a%22%3E%3Cscript%3E"
+    cust = [{"id": 7, "name": "Acme Oy", "services": [{"scm_uri": 'a"<b>'}, {"scm_uri": "acme-2"}]}]
+    page = spp_stub(monkeypatch, cust, [], []).get("/customers").get_data(as_text=True)
+    assert 'href="https://cert-manager.com/customer/a%22%3Cb%3E"' in page and ">a&#34;&lt;b&gt;</a>" in page and 'a"<b>' not in page
+    assert 'href="https://cert-manager.com/customer/acme-2"' in page  # two URIs, two links
 
 
 def test_add_inventory_shortcut(monkeypatch):

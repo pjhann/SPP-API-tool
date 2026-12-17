@@ -47,7 +47,7 @@
   {% set svcs = c.services or [] %}
   <summary><span><b style="font-weight:500">{{ c.name }}</b>{% if c.reseller %}<span class="uri">Reseller: {{ c.reseller }}</span>{% endif %}</span>
     <span class="hide-sm cid">{{ c.id }}</span>
-    <span class="hide-sm">{% for u in svcs|map(attribute='scm_uri')|select|unique %}<span style="display:block">{{ u }}</span>{% endfor %}</span>
+    <span class="hide-sm">{% for u in svcs|map(attribute='scm_uri')|select|unique %}<a style="display:block" href="{{ u|scm_url }}" target="_blank" rel="noopener">{{ u }}</a>{% endfor %}</span>
     <span class="hide-sm cid">{% for s in svcs %}{% for sub in s.service_subscriptions or [] %}<span style="display:block">{{ sub.id }}</span>{% endfor %}{% endfor %}</span>
     <span class="hide-sm">{% if c.license_enforcement %}<span class="pill">{{ c.license_enforcement }}</span>{% endif %}</span></summary>
   <div style="padding:4px 4px 10px">

@@ -779,6 +779,12 @@ def label(v):
     return TERMS.get(v) or PLANS.get(v) or v
 
 
+@app.template_filter("scm_url")
+def scm_url(v):
+    base = "https://cert-manager.com/customer/"
+    return v if v.startswith(base) else base + quote(v, safe="")
+
+
 @app.template_filter("money")
 def money(v):
     return f"{v:,.2f}".replace(",", "\u00a0").replace(".", ",") if isinstance(v, (int, float)) else (v or "")
