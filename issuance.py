@@ -120,19 +120,21 @@ def compute(rows, price, special, own_account="Mintly Oy"):
         r["friendly_name"] = _s(r.get("type_name")) or PRODUCT_MAP.get(m.lower(), ("Key not found",))[0]
         r["san_count"] = san_count(r["_h"])  # W
 
-    # V: among Issued OV/DV wildcard certificates with the same customer, level, common name and SANs, the one
-    # issued first (undated last, then file order) is invoiced and every other one is a duplicate.
-    cand = {}
+    # V: among OV/DV wildcard certificates with the same customer, level, common name and SANs, the Issued one
+    # issued first (undated last, then file order) is invoiced; every one after it, of any status, is a duplicate.
+    cand, first = [], {}
     for i, r in enumerate(rows):
         ml = r["_m"].lower()
         r["wildcard_dup"] = 0
-        if r["_wc"] and (".ov." in ml or ".dv." in ml) and _s(r.get("status")).lower() == "issued":
+        if r["_wc"] and (".ov." in ml or ".dv." in ml):
             k = (_s(r.get("customer_name")).lower(), ".ov." in ml, _s(r.get("common_name")).lower(), r["_h"].lower())
             d = r.get("issued")
-            cand.setdefault(k, []).append(((not isinstance(d, dt.date), _date_key(d), i), r))
-    for group in cand.values():
-        for _, r in sorted(group, key=lambda c: c[0])[1:]:
-            r["wildcard_dup"] = 1
+            key = (not isinstance(d, dt.date), _date_key(d), i)
+            cand.append((k, key, r))
+            if _s(r.get("status")).lower() == "issued":
+                first[k] = min(first.get(k, key), key)
+    for k, key, r in cand:
+        r["wildcard_dup"] = int(k in first and first[k] < key)
 
     for r in rows:
         m, w, dup, wc = r["_m"], r["san_count"], r["wildcard_dup"], r["_wc"]

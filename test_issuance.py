@@ -90,6 +90,15 @@ def test_wildcard_dup_ignores_revoked_earlier():
     assert first["licenses"] == "OV Wildcard Certificate" and later["licenses"] == "OV Wildcard Duplicate Certificate"
 
 
+@pytest.mark.parametrize("lv", ["ov", "dv"])
+def test_wildcard_dup_revoked_after_invoiced_is_duplicate(lv):
+    m = f"scm.customer.certificate.ssl.{lv}.sectigo.wildcard"
+    got, rows = dups(wc(m=m, issued=D(2026, 1, 1)), wc(m=m, status="Revoked", issued=D(2026, 2, 1)),
+                     wc(m=m, status="Revoked", issued=D(2026, 3, 1), common_name="other.w.fi"))  # no Issued twin
+    assert [g[0] for g in got] == [0, 1, 0] and got[1][1:] == (0, 0)
+    assert rows[1]["licenses"] == f"{lv.upper()} Wildcard Duplicate Certificate"
+
+
 def test_wildcard_dup_undated_sorts_last():
     got, _ = dups(wc(issued=None), wc(issued=D(2026, 2, 1)))
     assert got == [(1, 0, 0), (0, 628, 628)]
