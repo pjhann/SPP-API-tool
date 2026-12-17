@@ -120,8 +120,9 @@ def compute(rows, price, special, own_account="Mintly Oy"):
         r["friendly_name"] = _s(r.get("type_name")) or PRODUCT_MAP.get(m.lower(), ("Key not found",))[0]
         r["san_count"] = san_count(r["_h"])  # W
 
-    # V: among OV/DV wildcard certificates with the same customer, level, common name and SANs, the Issued one
-    # issued first (undated last, then file order) is invoiced; every one after it, of any status, is a duplicate.
+    # V: among OV/DV wildcard certificates with the same customer, level, common name and SANs, per calendar year of
+    # issue the Issued one issued first (then file order) is invoiced; every later one that year, of any status, is a
+    # duplicate. Undated ones are duplicates of any dated invoiced one; without one, the first undated Issued is invoiced.
     cand, first = [], {}
     for i, r in enumerate(rows):
         ml = r["_m"].lower()
@@ -129,12 +130,14 @@ def compute(rows, price, special, own_account="Mintly Oy"):
         if r["_wc"] and (".ov." in ml or ".dv." in ml):
             k = (_s(r.get("customer_name")).lower(), ".ov." in ml, _s(r.get("common_name")).lower(), r["_h"].lower())
             d = r.get("issued")
+            g = (k, d.year if isinstance(d, dt.date) else None)
             key = (not isinstance(d, dt.date), _date_key(d), i)
-            cand.append((k, key, r))
+            cand.append((k, g, key, r))
             if _s(r.get("status")).lower() == "issued":
-                first[k] = min(first.get(k, key), key)
-    for k, key, r in cand:
-        r["wildcard_dup"] = int(k in first and first[k] < key)
+                first[g] = min(first.get(g, key), key)
+    dated = {k for k, y in first if y is not None}
+    for k, g, key, r in cand:
+        r["wildcard_dup"] = int(g[1] is None and k in dated or g in first and first[g] < key)
 
     for r in rows:
         m, w, dup, wc = r["_m"], r["san_count"], r["wildcard_dup"], r["_wc"]
