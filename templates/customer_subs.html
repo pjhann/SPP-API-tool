@@ -14,7 +14,7 @@
     {% if sub.term %}<div>Term: {{ sub.term|label }}</div>{% endif %}
     {% if sub.start_date or sub.end_date %}<div>{% if sub.start_date %}<span style="margin-right:16px">Start date: {{ sub.start_date[:10] }}</span>{% endif %}{% if sub.end_date %}End date: {{ sub.end_date[:10] }}{% endif %}</div>{% endif %}
     <div>Auto renew: {{ 'Yes' if sub.autorenew else 'No' }}</div>
-    {% if (sub.details or {}).scm_uri %}<div style="word-break:break-all">SCM URI: {{ sub.details.scm_uri }}</div>{% endif %}
+    {% if (sub.details or {}).scm_uri %}<div style="word-break:break-all">SCM URI: <a href="{{ sub.details.scm_uri|scm_url }}" target="_blank" rel="noopener">{{ sub.details.scm_uri }}</a></div>{% endif %}
   </div>
   {% if sub.inventory %}
   <div class="tbl"><table><tr><th>Product</th><th style="text-align:right">This term</th><th style="text-align:right">Next term</th></tr>
