@@ -3,6 +3,7 @@ import io
 import os
 
 import tempfile
+import time
 os.environ.update(SECRET_KEY="x", APP_USER="u", APP_PASSWORD="p", SPP_ACCOUNT_ID="123", SPP_CLIENT_ID="i",
                   SPP_CLIENT_SECRET="s", COOKIE_SECURE="0", SETTINGS_FILE=os.path.join(tempfile.mkdtemp(), "settings.json"))
 import openpyxl
@@ -135,6 +136,7 @@ def test_issuance_routes(monkeypatch, tmp_path):
     c = a.app.test_client()
     with c.session_transaction() as s:
         s["user"], s["csrf"] = "u", "t"
+        s["login_at"] = int(time.time())
     up = xlsx(HEADER, [["Acme", "MINTLY OY", 1, 10, "Issued", "a.fi", "dNSName=a.fi", D(2026, 5, 1), OV + "single", None],
                        ["Bee", "CGI Suomi Oy", 2, 20, "Issued", "b.fi", "dNSName=b.fi", D(2026, 6, 1), OV + "single", None],
                        ["Cee", "MINTLY OY", 3, 30, "Issued", "*.c.fi", "dNSName=*.c.fi", D(2026, 6, 1), OV + "wildcard", None],
@@ -155,6 +157,7 @@ def test_issuance_routes(monkeypatch, tmp_path):
     a.save_users({"u": {"hash": None, "role": "admin"}, "someone-else": {"hash": a.generate_password_hash("pw-someone-else-1"), "role": "user"}})
     with c.session_transaction() as s:
         s["user"] = "someone-else"
+        s["login_at"] = int(time.time())
     assert "Bee" in c.get("/issuance").get_data(as_text=True)    # saved data is shared: other users see it too
     a.ISSUANCE.update(mtime=None, data=None)                        # as after a restart: read back from disk
     page = c.get("/dashboard").get_data(as_text=True)
@@ -168,6 +171,7 @@ def test_issuance_routes(monkeypatch, tmp_path):
     assert "No issuance data yet" in c.get("/dashboard").get_data(as_text=True) and c.get("/issuance/download").status_code == 404
     with c.session_transaction() as s:
         s["user"] = "u"
+        s["login_at"] = int(time.time())
     assert "Choose the issuance export" in c.post("/issuance", data={"csrf": "t", "file": (io.BytesIO(b"x"), "a.csv")}).get_data(as_text=True)
 
 
@@ -178,6 +182,7 @@ def test_pricing_settings_saved(monkeypatch, tmp_path):
     c = a.app.test_client()
     with c.session_transaction() as s:
         s["user"], s["csrf"] = "u", "t"
+        s["login_at"] = int(time.time())
     form = {"csrf": "t", "own_account": "Mintly Oy", "base": "pl-1", "reseller": "pl-2",
             "special_name": ["Kesko Corporation", "", "OP Osuuskunta"], "special_list": ["pl-3", "pl-x", "pl-4"]}
     assert "pricing=saved" in c.post("/settings/pricing", data=form).location

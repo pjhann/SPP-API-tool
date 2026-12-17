@@ -39,7 +39,7 @@ from Sectigo's Excel export, users with admin/user roles. See `README.md` for ru
 
 ## Security
 - Login cookies are signed with `secret_key` (auto-generated in `data/`); every account must set its own
-  password at first login; sessions expire after 8 h; certificates are always verified (no SSL override).
+  password at first login; sessions are browser-session cookies (end when the browser closes) with a hard limit of 8 h from login; certificates are always verified (no SSL override).
 - The app listens on 127.0.0.1 only; HTTPS comes from Nginx Proxy Manager in front (proxy_read_timeout 900s).
   App and NPM share the external Docker network `spp-network` (`docker network create spp-network`); NPM target `spp-tool:8100`.
 

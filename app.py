@@ -17,7 +17,7 @@ app = Flask(__name__)
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=E.get("COOKIE_SECURE", "1") == "1",  # set COOKIE_SECURE=0 only for local http
-    PERMANENT_SESSION_LIFETIME=timedelta(hours=8),  # a copied login cookie stops working after a working day
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=8),  # hard limit from login (login_required checks login_at)
     MAX_CONTENT_LENGTH=32 * 1024 * 1024,  # issuance exports are several MB; CSV uploads are capped by MAX_ROWS
 )
 
@@ -243,8 +243,9 @@ def role():
 def login_required(f):
     @wraps(f)
     def w(*a, **k):
-        if not role():  # not logged in, or the account was deleted since
-            session.pop("user", None)
+        # not logged in, account deleted since, login older than 8 h, or an old cookie without login_at
+        if not role() or time.time() - session.get("login_at", 0) > app.permanent_session_lifetime.total_seconds():
+            session.clear()
             return redirect(url_for("login"))
         if must_change(session["user"]) and request.endpoint != "change_password":
             return redirect(url_for("change_password"))
@@ -275,7 +276,7 @@ def login():
         if ok:
             session.clear()
             session["user"] = name
-            session.permanent = True  # expires after PERMANENT_SESSION_LIFETIME
+            session["login_at"] = int(time.time())  # not permanent: the cookie ends when the browser closes
             app.logger.info("login %s", name)
             return redirect(url_for("dashboard"))
         err = "Invalid login"

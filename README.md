@@ -78,7 +78,7 @@ Everything the app keeps is in `./data` (mounted into the container). Files are 
 
 Admins manage accounts on the Users page and are the only ones who can open Settings. Users can use
 everything else. A password set by an admin is temporary: the user chooses their own at next login.
-Anyone can change their password from the menu. Logins expire after 8 hours.
+Anyone can change their password from the menu. Logins end when the browser is closed, and at the latest 8 hours after login.
 
 ## Upgrade
 
