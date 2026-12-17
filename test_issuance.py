@@ -104,6 +104,33 @@ def test_wildcard_dup_undated_sorts_last():
     assert got == [(1, 0, 0), (0, 628, 628)]
 
 
+@pytest.mark.parametrize("lv", ["ov", "dv"])
+def test_wildcard_dup_restarts_each_year(lv):
+    m = f"scm.customer.certificate.ssl.{lv}.sectigo.wildcard"
+    rows = I.compute([wc(m=m, issued=D(2026, 3, 1)), wc(m=m, issued=D(2027, 1, 1)), wc(m=m, issued=D(2027, 6, 1))],
+                     price, [])
+    assert [r["wildcard_dup"] for r in rows] == [0, 0, 1]
+    assert [r["licenses"] for r in rows] == [f"{lv.upper()} Wildcard Certificate"] * 2 + \
+        [f"{lv.upper()} Wildcard Duplicate Certificate"]
+    if lv == "ov":
+        assert [r["price_profile"] for r in rows] == [628, 628, 0]
+
+
+def test_wildcard_dup_undated_matches_dated_any_year():
+    got, _ = dups(wc(issued=None), wc(issued=D(2025, 2, 1)))
+    assert got == [(1, 0, 0), (0, 628, 628)]
+
+
+def test_wildcard_dup_undated_without_dated_match():
+    assert dups(wc(issued=None))[0] == [(0, 628, 628)]
+    assert dups(wc(issued=None), wc(issued=None))[0] == [(0, 628, 628), (1, 0, 0)]
+
+
+def test_wildcard_dup_revoked_in_year_without_issued():
+    got, _ = dups(wc(status="Revoked", issued=D(2027, 1, 1)), wc(issued=D(2026, 1, 1)))
+    assert got[0][0] == 0 and got[1] == (0, 628, 628)
+
+
 def test_wildcard_dup_ignores_other_products():
     got, _ = dups(wc(m="scm.customer.certificate.ssl.ev.sectigo.wildcard", issued=D(2026, 1, 1)),
                   wc(m="scm.customer.certificate.ssl.dvovev.flex", issued=D(2026, 1, 2)), wc(issued=D(2026, 2, 1)))
