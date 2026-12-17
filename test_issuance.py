@@ -73,6 +73,53 @@ def test_compute_profiles_prices_and_duplicates():
     assert unknown["friendly_name"] == "Key not found" and unknown["price_profile"] == I.NO_PRICE
 
 
+def wc(**kw):
+    return row(**{"m": OV + "wildcard", "sans": "dNSName=*.w.fi, dNSName=w.fi", "common_name": "*.w.fi", **kw})
+
+
+def dups(*rows):
+    rows = I.compute(list(rows), price, [])
+    return [(r["wildcard_dup"], r["price_profile"], r["price_sans"]) for r in rows], rows
+
+
+def test_wildcard_dup_ignores_revoked_earlier():
+    got, (revoked, first, later) = dups(wc(status="Revoked", issued=D(2026, 1, 1)), wc(issued=D(2026, 2, 1)),
+                                       wc(issued=D(2026, 3, 1)))
+    assert revoked["wildcard_dup"] == 0
+    assert got[1:] == [(0, 628, 628), (1, 0, 0)]
+    assert first["licenses"] == "OV Wildcard Certificate" and later["licenses"] == "OV Wildcard Duplicate Certificate"
+
+
+@pytest.mark.parametrize("lv", ["ov", "dv"])
+def test_wildcard_dup_revoked_after_invoiced_is_duplicate(lv):
+    m = f"scm.customer.certificate.ssl.{lv}.sectigo.wildcard"
+    got, rows = dups(wc(m=m, issued=D(2026, 1, 1)), wc(m=m, status="Revoked", issued=D(2026, 2, 1)),
+                     wc(m=m, status="Revoked", issued=D(2026, 3, 1), common_name="other.w.fi"))  # no Issued twin
+    assert [g[0] for g in got] == [0, 1, 0] and got[1][1:] == (0, 0)
+    assert rows[1]["licenses"] == f"{lv.upper()} Wildcard Duplicate Certificate"
+
+
+def test_wildcard_dup_undated_sorts_last():
+    got, _ = dups(wc(issued=None), wc(issued=D(2026, 2, 1)))
+    assert got == [(1, 0, 0), (0, 628, 628)]
+
+
+def test_wildcard_dup_ignores_other_products():
+    got, _ = dups(wc(m="scm.customer.certificate.ssl.ev.sectigo.wildcard", issued=D(2026, 1, 1)),
+                  wc(m="scm.customer.certificate.ssl.dvovev.flex", issued=D(2026, 1, 2)), wc(issued=D(2026, 2, 1)))
+    assert [g[0] for g in got] == [0, 0, 0] and got[2] == (0, 628, 628)
+
+
+def test_wildcard_dup_needs_same_common_name():
+    got, _ = dups(wc(common_name="*.w.fi", issued=D(2026, 1, 1)), wc(common_name="w.fi", issued=D(2026, 2, 1)))
+    assert got == [(0, 628, 628), (0, 628, 628)]
+
+
+def test_wildcard_dup_common_name_ignores_case():
+    got, _ = dups(wc(common_name=" *.W.fi", issued=D(2026, 1, 1)), wc(common_name="*.w.FI", issued=D(2026, 2, 1)))
+    assert got == [(0, 628, 628), (1, 0, 0)]
+
+
 def xlsx(header, rows):
     wb = openpyxl.Workbook()
     ws = wb.active
