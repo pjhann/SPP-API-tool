@@ -622,8 +622,13 @@ def settings_pricing():
 
 # ---------- issuance report ----------
 def iso_day(s):
+    s = s.strip()
     try:
-        return date.fromisoformat(s)
+        return datetime.strptime(s, "%d/%m/%Y").date()
+    except ValueError:
+        pass
+    try:
+        return date.fromisoformat(s)  # old ISO links keep working
     except ValueError:  # empty or hand-edited: no bound
         return None
 
@@ -798,6 +803,12 @@ def label(v):
 def scm_url(v):
     base = "https://cert-manager.com/customer/"
     return v if v.startswith(base) else base + quote(v, safe="")
+
+
+@app.template_filter("dmy")
+def dmy(v):
+    d = iso_day(v)
+    return d.strftime("%d/%m/%Y") if d else v
 
 
 @app.template_filter("money")

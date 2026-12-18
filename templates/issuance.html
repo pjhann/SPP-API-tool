@@ -48,8 +48,8 @@
   <form method="get" class="filters" style="margin-top:16px">
     <label>Status<select name="status"><option value="" {{ 'selected' if not status }}>All</option>
       {% for s in opts.status %}<option {{ 'selected' if s == status }}>{{ s }}</option>{% endfor %}</select></label>
-    <label>Issued from<input type="date" name="from" value="{{ a.get('from', '') }}"></label>
-    <label>Issued to<input type="date" name="to" value="{{ a.get('to', '') }}"></label>
+    <label>Issued from<input type="text" name="from" placeholder="DD/MM/YYYY" value="{{ a.get('from', '') | dmy }}"></label>
+    <label>Issued to<input type="text" name="to" placeholder="DD/MM/YYYY" value="{{ a.get('to', '') | dmy }}"></label>
     <label>Reseller<select name="reseller" style="max-width:260px"><option value="">All</option>
       {% for r in opts.reseller %}<option {{ 'selected' if r == a.reseller }}>{{ r }}</option>{% endfor %}</select></label>
     <div class="seg" role="radiogroup" aria-label="Pricing basis">
