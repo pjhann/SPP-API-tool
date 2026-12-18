@@ -221,10 +221,16 @@ def test_issuance_routes(monkeypatch, tmp_path):
     assert "Acme" in page and "Bee" in page and "Old" not in page              # default filter: Issued
     assert "278,00" in page                                                     # 165 + 113; WC disabled -> unpriced
     assert "No price list is chosen for &#39;Jälleenmyyjä&#39;" in page and "modifier rate of 5" in page
-    page = c.get(r.location + "?status=&month=2025-01").get_data(as_text=True)
+    page = c.get(r.location + "?status=&from=2025-01-01&to=2025-01-01").get_data(as_text=True)
     assert "Old" in page and "Acme" not in page
-    page = c.get(r.location + "?status=&year=2026").get_data(as_text=True)
-    assert "Acme" in page and "Bee" in page and "Old" not in page              # whole year, all its months
+    page = c.get(r.location + "?status=&from=2026-06-01&to=2026-06-30").get_data(as_text=True)
+    assert "Bee" in page and "Cee" in page and "Acme" not in page and "Old" not in page
+    assert 'type="date" name="from" value="2026-06-01"' in page and 'type="date" name="to" value="2026-06-30"' in page
+    assert 'name="year"' not in page and 'name="month"' not in page
+    ws = openpyxl.load_workbook(io.BytesIO(c.get("/issuance/download?status=&from=2026-06-01&to=2026-06-30").data))["Formulated data"]
+    assert ws.max_row == 3 and {ws["C2"].value, ws["C3"].value} == {"Bee", "Cee"}
+    page = c.get(r.location + "?year=2025&month=2025-03").get_data(as_text=True)  # old params are ignored
+    assert "Acme" in page and "Bee" in page and "Cee" in page and "Old" not in page
     dl = c.get("/issuance/download?status=Issued&customer=Bee")
     ws = openpyxl.load_workbook(io.BytesIO(dl.data))["Formulated data"]
     assert ws.max_row == 2 and ws["C2"].value == "Bee"

@@ -887,6 +887,19 @@ def test_pricing_save_clears_forecast(monkeypatch, tmp_path):
     assert "pricing=saved" in c.post("/settings/pricing", data=form).location and not f.exists()
 
 
+def test_report_filters_issue_date_range():
+    from datetime import date, datetime as D
+    rows = [{"status": "Issued", "issued": D(2026, 1, 1, 9)}, {"status": "Issued", "issued": D(2026, 1, 15, 23, 59)},
+            {"status": "Revoked", "issued": date(2026, 1, 31)}, {"status": "Issued", "issued": None}, {"status": "Issued", "issued": "x"}]
+    f = lambda **kw: a.report_filters(rows, {"status": "", **kw})
+    assert f(**{"from": "2026-01-15", "to": "2026-01-31"}) == rows[1:3]      # both boundary days included
+    assert f(**{"from": "2026-01-15"}) == rows[1:3] and f(to="2026-01-15") == rows[:2]
+    assert f(**{"from": "2026-02-01", "to": "2026-01-01"}) == []            # From after To: nothing, no swap
+    assert f() == rows and f(**{"from": "garbage"}) == rows and f(to="2026-13-01") == rows  # invalid date: no bound
+    assert a.report_filters(rows, {"from": "2026-01-01", "to": "2026-01-31"}) == rows[:2]   # default status Issued
+    assert a.report_filters(rows, {"status": "Revoked", "to": "2026-01-31"}) == [rows[2]]
+
+
 def year_rows():
     from datetime import datetime as D
     issued = [("Acme", (2022, 9)), ("Acme", (2022, 10)), ("Bee", (2023, 6)), ("Acme", (2024, 2)), ("Acme", (2024, 2)),
