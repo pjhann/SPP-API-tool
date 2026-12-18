@@ -1,7 +1,7 @@
 """SPP bulk tool: browse customers, bulk-add subscriptions and inventory from CSV."""
 import csv, hmac, io, json, logging, os, re, secrets, threading, time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 from urllib.parse import quote
 
@@ -621,10 +621,26 @@ def settings_pricing():
 
 
 # ---------- issuance report ----------
+def iso_day(s):
+    try:
+        return date.fromisoformat(s)
+    except ValueError:  # empty or hand-edited: no bound
+        return None
+
+
+def in_range(d, lo, hi):
+    if not (lo or hi):
+        return True
+    if not isinstance(d, date):
+        return False
+    d = date(d.year, d.month, d.day)
+    return (not lo or lo <= d) and (not hi or d <= hi)
+
+
 def report_filters(rows, a):
-    st, yr, mo, rs, cu = (a.get(k, d) for k, d in (("status", "Issued"), ("year", ""), ("month", ""), ("reseller", ""), ("customer", "")))
-    return [r for r in rows if (not st or str(r.get("status") or "") == st)
-            and (not yr or issuance.month(r.get("issued"))[:4] == yr) and (not mo or issuance.month(r.get("issued")) == mo)
+    st, rs, cu = (a.get(k, d) for k, d in (("status", "Issued"), ("reseller", ""), ("customer", "")))
+    lo, hi = iso_day(a.get("from", "")), iso_day(a.get("to", ""))
+    return [r for r in rows if (not st or str(r.get("status") or "") == st) and in_range(r.get("issued"), lo, hi)
             and (not rs or str(r.get("reseller_name") or "") == rs) and (not cu or str(r.get("customer_name") or "") == cu)]
 
 
@@ -671,8 +687,6 @@ def issuance_report():
     rows = report_filters(rep["rows"], request.args)
     customers, key = issuance.summarize(rows, basis)
     opts = {"status": sorted({str(r.get("status")) for r in rep["rows"] if r.get("status")}),
-            "month": sorted({issuance.month(r.get("issued")) for r in rep["rows"]} - {""}, reverse=True),
-            "year": sorted({issuance.month(r.get("issued"))[:4] for r in rep["rows"]} - {""}, reverse=True),
             "reseller": sorted({str(r.get("reseller_name")) for r in rep["rows"] if r.get("reseller_name")}, key=str.lower)}
     stats = {"count": len(rows), "total": sum(c["total"] for c in customers), "missing": sum(c["missing"] for c in customers),
              "dups": sum(r["wildcard_dup"] for r in rows)}
