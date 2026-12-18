@@ -898,6 +898,14 @@ def test_report_filters_issue_date_range():
     assert f() == rows and f(**{"from": "garbage"}) == rows and f(to="2026-13-01") == rows  # invalid date: no bound
     assert a.report_filters(rows, {"from": "2026-01-01", "to": "2026-01-31"}) == rows[:2]   # default status Issued
     assert a.report_filters(rows, {"status": "Revoked", "to": "2026-01-31"}) == [rows[2]]
+    assert f(**{"from": "15/01/2026", "to": "31/01/2026"}) == rows[1:3]      # DD/MM/YYYY works like ISO
+
+
+def test_iso_day_formats():
+    from datetime import date
+    assert a.iso_day("25/11/2026") == a.iso_day(" 2026-11-25 ") == date(2026, 11, 25)
+    assert a.iso_day("15/01/2026") == a.iso_day("2026-01-15") == date(2026, 1, 15)
+    assert a.iso_day("") is None and a.iso_day("garbage") is None and a.iso_day("31/02/2026") is None
 
 
 def year_rows():

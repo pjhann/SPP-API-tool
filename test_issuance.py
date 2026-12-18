@@ -225,10 +225,16 @@ def test_issuance_routes(monkeypatch, tmp_path):
     assert "Old" in page and "Acme" not in page
     page = c.get(r.location + "?status=&from=2026-06-01&to=2026-06-30").get_data(as_text=True)
     assert "Bee" in page and "Cee" in page and "Acme" not in page and "Old" not in page
-    assert 'type="date" name="from" value="2026-06-01"' in page and 'type="date" name="to" value="2026-06-30"' in page
+    assert 'type="text" name="from" placeholder="DD/MM/YYYY" value="01/06/2026"' in page
+    assert 'type="text" name="to" placeholder="DD/MM/YYYY" value="30/06/2026"' in page
+    dmy = c.get(r.location + "?status=&from=01/06/2026&to=30/06/2026").get_data(as_text=True)
+    assert all((n in dmy) == (n in page) for n in ("Acme", "Bee", "Cee", "Old")) and "278,00" not in dmy
+    page = c.get(r.location + "?status=&from=garbage").get_data(as_text=True)
+    assert 'name="from" placeholder="DD/MM/YYYY" value="garbage"' in page and "Acme" in page and "Old" in page
     assert 'name="year"' not in page and 'name="month"' not in page
-    ws = openpyxl.load_workbook(io.BytesIO(c.get("/issuance/download?status=&from=2026-06-01&to=2026-06-30").data))["Formulated data"]
-    assert ws.max_row == 3 and {ws["C2"].value, ws["C3"].value} == {"Bee", "Cee"}
+    for q in ("from=2026-06-01&to=2026-06-30", "from=01/06/2026&to=30/06/2026"):
+        ws = openpyxl.load_workbook(io.BytesIO(c.get("/issuance/download?status=&" + q).data))["Formulated data"]
+        assert ws.max_row == 3 and {ws["C2"].value, ws["C3"].value} == {"Bee", "Cee"}
     page = c.get(r.location + "?year=2025&month=2025-03").get_data(as_text=True)  # old params are ignored
     assert "Acme" in page and "Bee" in page and "Cee" in page and "Old" not in page
     dl = c.get("/issuance/download?status=Issued&customer=Bee")
