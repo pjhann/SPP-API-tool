@@ -63,7 +63,8 @@ button:disabled{opacity:.4;cursor:not-allowed}[hidden]{display:none!important}
       {% if j.price.lines %}<div class="tbl"><table><tr><th>Product</th><th class="num">Cost this period</th><th class="num">Cost per next term</th></tr>
       {% for p, c in j.price.lines.items() %}<tr><td>{{ info.get(p, ('', p))[1] }}</td><td class="num">{{ c[0] or '-' }}</td><td class="num">{{ c[1] or '-' }}</td></tr>{% endfor %}
       </table></div>{% endif %}
-      {% else %}<div class="note err" style="margin-top:12px">Price not available. {{ j.price_error }}</div>{% endif %}
+      {% else %}<div class="note err" style="margin-top:12px">Price not available. {{ j.price_error }}
+      {% if j.price_raw %}<details><summary class="muted" style="cursor:pointer">Show SPP's answer</summary><pre style="margin-top:8px">{{ j.price_raw }}</pre></details>{% endif %}</div>{% endif %}
       <details><summary class="muted" style="cursor:pointer">Request sent to SPP</summary>
       <pre style="margin-top:8px">{{ j.method }} {{ j.path }}
 {{ j.json|tojson(indent=2) }}</pre></details>
