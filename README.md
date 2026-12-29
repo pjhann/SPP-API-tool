@@ -70,6 +70,7 @@ Everything the app keeps is in `./data` (mounted into the container). Files are 
 | `issuance.json` | the last uploaded issuance report (Issuance report → Delete data removes it) |
 | `forecast.json` | the last future income estimate from the Dashboard (shown when the Dashboard opens; deleted when price-list mappings change) |
 | `orders.log` | one JSON line per subscription/inventory order sent to SPP |
+| `debug.log` | raw SPP API calls and responses while Debug mode is on (Settings); can contain customer data, is never rotated, delete it when no longer needed |
 
 - Back up `./data` with your normal backups. Restoring it restores users, settings and the order history.
 - Keep this folder **out of OneDrive or other cloud sync**: `settings.json` holds the API client secret.
