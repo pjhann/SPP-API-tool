@@ -486,8 +486,9 @@ def customer_subscriptions(cid):
     subs = rows_of(r.json())
     for s in subs:  # inventory comes as items_as_list (documented) or as a product tree under items (as SPP returns it)
         s["inventory"] = s.get("items_as_list") or [x for x in leaves(s.get("items")) if x.get("product")]
-    prices, cur = None, ""
+    prices, cur, used = None, "", None
     if any(s["inventory"] for s in subs):
+        used = customer_usage(cid)
         try:
             cfg = pricing()
             table, cur, _ = load_prices(cfg)
@@ -499,24 +500,29 @@ def customer_subscriptions(cid):
             app.logger.warning("customer %s prices failed: %s", cid, e)
     for s in subs:
         if s["inventory"]:
-            s["totals"] = inventory_values(s["inventory"], subscription_usage(cid, s.get("id")), prices)
+            s["totals"] = inventory_values(s["inventory"], used, prices)
     return render_template("customer_subs.html", subs=subs, cid=cid, cur=cur)
 
 
-# shortcut: path and the "product"/"used" fields are guessed, not confirmed against a real SPP response; fix once a sample is seen
-USAGE_PATH, USAGE_FIELD = "/customers/{cid}/servicesubscriptions/{sid}/usage", "used"
+# shortcut: the partner-level usage list's shape and these field names are not confirmed against a real SPP response,
+# only its first page is read, and a product's use is summed over the customer's subscriptions; fix once a sample is seen
+USAGE_PATH, USAGE_CUSTOMER, USAGE_PRODUCT, USAGE_USED = "/usages", "customer_id", "product", "used"
 
 
-def subscription_usage(cid, sid):
-    """{product code: used count} from SPP's usage list of one subscription, or None when it cannot be read."""
+def customer_usage(cid):
+    """{product code: used count} of one customer from SPP's partner usage list, or None when it cannot be read."""
     try:
-        r = spp.call("GET", USAGE_PATH.format(cid=quote(str(cid), safe=""), sid=quote(str(sid), safe="")))
+        r = spp.call("GET", USAGE_PATH)
         if not r.ok:
             return None
         j = r.json()
         rows = rows_of(j) if isinstance(j, list) or "content" in j else \
-            j.get("items_as_list") or [x for x in leaves(j.get("items")) if x.get("product")]
-        return {x.get("product"): num(x.get(USAGE_FIELD)) for x in rows if num(x.get(USAGE_FIELD)) is not None}
+            j.get("items_as_list") or [x for x in leaves(j.get("items")) if x.get(USAGE_PRODUCT)]
+        used = {}
+        for x in rows:
+            if str(x.get(USAGE_CUSTOMER)) == cid and num(x.get(USAGE_USED)) is not None:
+                used[x.get(USAGE_PRODUCT)] = used.get(x.get(USAGE_PRODUCT), 0) + num(x.get(USAGE_USED))
+        return used
     except (requests.RequestException, ValueError, AttributeError, TypeError):
         return None
 
@@ -890,7 +896,7 @@ def future_estimate(customers, subs, table, special, now):
 def inventory_values(items, used, prices):
     """Set used, over (used above capacity), cap_value and over_value (x list price) on each inventory item.
     used/prices: {product: number} or None when SPP could not give them. Returns the priced totals and what was missing."""
-    t = {"cap_value": 0.0, "over_value": 0.0, "no_usage": False, "no_price": False}
+    t = {"cap_value": None, "over_value": None, "no_usage": False, "no_price": False}  # None: nothing priced, shown blank
     for i in items:
         cap, u, price = num(i.get("current_total")), (used or {}).get(i.get("product")), (prices or {}).get(i.get("product"))
         over = u - (cap or 0) if u is not None and u > (cap or 0) else None
@@ -898,8 +904,9 @@ def inventory_values(items, used, prices):
                  over_value=None if price is None or over is None else over * price)
         t["no_usage"] |= u is None
         t["no_price"] |= price is None
-        t["cap_value"] += i["cap_value"] or 0
-        t["over_value"] += i["over_value"] or 0
+        for k in ("cap_value", "over_value"):
+            if i[k] is not None:
+                t[k] = (t[k] or 0) + i[k]
     return t
 
 

@@ -259,8 +259,7 @@ def spp_stub(monkeypatch, cust, resellers, subs=None, usage=(), pricelist=None):
             return R(resellers if page == 0 else [])
         if p == "/pricelist/pl1":
             return R(pricelist)
-        if p.endswith("/usage"):
-            assert p == "/customers/7/servicesubscriptions/sub-1/usage"
+        if p == "/usages":
             if usage is None:
                 r = R(None)
                 r.ok, r.status_code = False, 500
@@ -324,7 +323,8 @@ def inventory_part(monkeypatch, usage=(), price_of=None, prices_down=False):
     return [re.sub(r"<[^>]+>", "|", row) for row in part.split("<tr>")[1:]], part
 
 
-FLAT_USAGE = [{"product": "PUB_SSL_OV_SDC", "used": 7}, {"product": "PUB_SSL_DV_SDC", "used": "2"}]
+FLAT_USAGE = [{"customer_id": 7, "product": "PUB_SSL_OV_SDC", "used": 7}, {"customer_id": "7", "product": "PUB_SSL_DV_SDC", "used": "2"},
+              {"customer_id": 8, "product": "PUB_SSL_DV_SDC", "used": 99}]  # partner-wide list: other customers' rows are skipped
 
 
 def test_customer_inventory_capacity_used_overage_values(monkeypatch):
@@ -336,7 +336,7 @@ def test_customer_inventory_capacity_used_overage_values(monkeypatch):
     assert cell(rows[3]) == ["Total", "62,00", "20,00"]
     assert "This term" not in part and "Next term" not in part and "Usage could not" not in part and "no price" not in part
     tree = {"items": {"children": [{"friendly_name": "Public", "children": [
-        {"product": "PUB_SSL_OV_SDC", "used": 7}, {"product": "PUB_SSL_DV_SDC", "used": 2}]}]}}
+        {"customer_id": 7, "product": "PUB_SSL_OV_SDC", "used": 7}, {"customer_id": 7, "product": "PUB_SSL_DV_SDC", "used": 2}]}]}}
     for body in ({"items_as_list": FLAT_USAGE}, {"content": FLAT_USAGE}, tree):  # same figures from every shape
         assert inventory_part(monkeypatch, body)[0] == rows
 
@@ -350,6 +350,7 @@ def test_customer_inventory_without_usage_or_price(monkeypatch):
     assert "Some products have no price" in part and "Usage could not" not in part
     rows, part = inventory_part(monkeypatch, FLAT_USAGE, prices_down=True)  # price lists cannot be read: capacity and used still show
     assert cell(rows[1]) == ["OV SSL", "PUB_SSL_OV_SDC", "5", "7", "2"] and "Some products have no price" in part
+    assert cell(rows[3])[:2] == ["Total", "Some products have no price in the mapped price lists."]  # blank totals, not 0,00
 
 
 def test_scm_url_filter(monkeypatch):
