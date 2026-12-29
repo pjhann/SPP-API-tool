@@ -158,6 +158,8 @@ class SPP:
         for attempt in range(4):
             r = requests.request(method, base + path, timeout=60,
                                  headers={"Authorization": "Bearer " + self.token()}, **kw)
+            if SETTINGS.get("debug"):
+                log_debug(method, path, kw, r)
             if r.status_code == 401 and not refreshed:
                 self._tok, refreshed = None, True
                 continue
@@ -167,6 +169,23 @@ class SPP:
                 continue
             break
         return r
+
+
+DEBUG_MAX_BODY = 100_000  # characters of one response body in debug.log
+
+
+def log_debug(method, path, kw, r):
+    """Debug mode: one JSON line per SPP attempt in data/debug.log (0600). No headers, so no token or secret."""
+    entry = {"time": datetime.now(timezone.utc).isoformat(), "method": method, "path": path,
+             "params": kw.get("params"), "body": kw.get("json"), "status": r.status_code,
+             "response": r.text[:DEBUG_MAX_BODY], "truncated": len(r.text) > DEBUG_MAX_BODY}
+    try:
+        path = os.path.join(os.path.dirname(SETTINGS_FILE) or ".", "debug.log")
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False, default=str) + "\n")
+    except OSError as e:  # debugging must never break the call
+        app.logger.error("could not write the debug log: %s", e)
 
 
 spp = SPP()
@@ -576,7 +595,7 @@ def settings():
         elif bad_url:
             msg = f"{' and '.join(bad_url)} must start with https://"
         elif f.get("action") == "save":
-            save_settings({**SETTINGS, **vals, "client_secret": secret})
+            save_settings({**SETTINGS, **vals, "client_secret": secret, "debug": "debug" in f})
             spp._tok = None  # next call fetches a token with the new client
             app.logger.info("SPP settings changed by %s (account %s, client %s)", session["user"], vals["account_id"], vals["client_id"])
             return redirect(url_for("settings", saved=1))  # a GET page, so Back/refresh don't resubmit
@@ -589,7 +608,7 @@ def settings():
             except requests.RequestException as e:  # token or network failure
                 msg = f"Could not connect: {e}"
         ok = bool(ok)
-    return render_template("settings.html", v=vals, msg=msg, ok=ok, secret_set=bool(conf("client_secret")),
+    return render_template("settings.html", v=vals, msg=msg, ok=ok, secret_set=bool(conf("client_secret")), debug=SETTINGS.get("debug"),
                            saved=conf("account_id"), client=conf("client_id"), pricing=pricing(),
                            lists=price_lists() if conf("client_id") and conf("account_id") else None,
                            pricing_msg=request.args.get("pricing"), term=PRICE_TERM)

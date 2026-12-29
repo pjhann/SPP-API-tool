@@ -19,6 +19,9 @@
   <label style="display:flex">API base URL<input name="base_url" value="{{ v.base_url }}" required pattern="https://.+"></label></p>
   </details>
 
+  <label style="flex-direction:row;align-items:center;font-size:14px;color:var(--ink)"><input type="checkbox" name="debug" {{ 'checked' if debug }}> Debug mode</label>
+  <p class="muted" style="margin-top:-6px">While on, every SPP API response is written to <code>data/debug.log</code>. The log can contain customer data: turn it off when you are done.</p>
+
   <p><button name="action" value="test">Test connection</button> <button class="dark" name="action" value="save">Save</button></p>
 </form>
 </div>
