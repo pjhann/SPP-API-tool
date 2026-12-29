@@ -134,8 +134,8 @@ def test_inventory_preview_shows_price(monkeypatch):
         s["login_at"] = int(time.time())
     form = {"csrf": "t", "customer_id": "7", "subscription_id": "9", "qty_PUB_SSL_OV_WC": "3", "qty_PRIV_SSL_WC": "2"}
     page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
-    sent = [{"product": "PUB_SSL_OV_WC", "current_total": 3, "future_total": 11},   # 8 held next term + 3 bought
-            {"product": "PRIV_SSL_WC", "current_total": 2, "future_total": 2}]       # not held yet
+    sent = [{"product": "PUB_SSL_OV_WC", "current_total": 3, "future_total": 11, "total": 3},   # 8 held next term + 3 bought
+            {"product": "PRIV_SSL_WC", "current_total": 2, "future_total": 2, "total": 2}]       # not held yet
     assert [(m, p) for m, p, _ in calls] == [("GET", "/customers/7/servicesubscriptions/9"),
                                             ("GET", "/customers/7/servicesubscriptions/9/inventory"),
                                             ("POST", "/customers/7/servicesubscriptions/9/preview")]  # no order placed
@@ -156,8 +156,18 @@ def test_inventory_preview_shows_price(monkeypatch):
     resp["SUB"], calls[:] = R({"autorenew": False}), []  # no auto-renew: SPP wants future_total, and it must be 0
     page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
     assert [m for m, _, _ in calls] == ["GET", "POST"] and "Auto-renew is off" in page and "Confirm and submit" in page
-    assert calls[1][2]["items_as_list"] == [{"product": "PUB_SSL_OV_WC", "current_total": 3, "future_total": 0},
-                                          {"product": "PRIV_SSL_WC", "current_total": 2, "future_total": 0}]
+    assert calls[1][2]["items_as_list"] == [{"product": "PUB_SSL_OV_WC", "current_total": 3, "future_total": 0, "total": 3},
+                                          {"product": "PRIV_SSL_WC", "current_total": 2, "future_total": 0, "total": 2}]
+    calls[:] = []  # issue #103: SPP answered 400 "Total should be provided." to this order
+    issue = {"csrf": "t", "customer_id": "7", "subscription_id": "9", "term": "ONE_YEAR", "start_date": "2026-01-08",
+             "qty_PUB_SSL_OV_SDC": "1", "qty_PUB_SSL_OV_WC": "1"}
+    page = c.post("/bulk/inventory/preview", data=issue, follow_redirects=True).get_data(as_text=True)
+    body = {"items_as_list": [{"product": "PUB_SSL_OV_SDC", "current_total": 1, "future_total": 0, "total": 1},
+                              {"product": "PUB_SSL_OV_WC", "current_total": 1, "future_total": 0, "total": 1}],
+            "start_date": "2026-01-08T00:00:00Z", "term": "ONE_YEAR"}
+    assert calls[1][2] == body
+    token = page.split('name="token" value="')[1].split('"')[0]
+    assert a.STORE[token]["jobs"][0]["json"] == body
     assert "Enter a quantity" in c.post("/bulk/inventory/preview", data={**form, "qty_PUB_SSL_OV_WC": "", "qty_PRIV_SSL_WC": ""}, follow_redirects=True).get_data(as_text=True)
 
 

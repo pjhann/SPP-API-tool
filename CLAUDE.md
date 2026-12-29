@@ -27,7 +27,8 @@ from Sectigo's Excel export, users with admin/user roles. See `README.md` for ru
 - Price lists and inventory come as a product tree under `items` (or `term_items[].items`), not only the
   documented flat `items_as_list`. Read both (`leaves()` helper).
 - Inventory orders always need `future_total`; with auto-renew off it must be `0`. With auto-renew on it is a
-  total: held next term + bought.
+  total: held next term + bought. Each item (preview and order) also needs `total` = quantity bought: SPP answers
+  400 "Total should be provided" without it, although the reference lists only `current_total`/`future_total`.
 - The customer list only has a subscription summary; inventory needs `GET /customers/{id}/servicesubscriptions`.
 - A created object's id is the last segment of the `Location` header.
 - Usage comes partner-wide from `GET /usages` (paged, one row per customer and service: `customer.id`, `service.id`, product

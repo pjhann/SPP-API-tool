@@ -1126,6 +1126,7 @@ def add_future_totals(jobs, errs):
             if not j["renews"]:
                 for it in j["json"]["items_as_list"]:
                     it["future_total"] = 0
+                    it["total"] = it["current_total"]  # SPP's validator demands it ("Total should be provided"); not in the reference
                 continue
             r = spp.call("GET", j["path"])
             r.raise_for_status()
@@ -1137,6 +1138,7 @@ def add_future_totals(jobs, errs):
         j["held"] = held  # shown on the preview; not sent
         for it in j["json"]["items_as_list"]:
             it["future_total"] = held.get(it["product"], 0) + it["current_total"]
+            it["total"] = it["current_total"]  # SPP's validator demands it ("Total should be provided"); not in the reference
 
 
 def add_prices(jobs):
