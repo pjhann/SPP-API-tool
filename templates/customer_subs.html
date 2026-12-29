@@ -26,7 +26,7 @@
   <tr><td><b style="font-weight:600">Total</b></td><td></td><td></td><td></td>
     <td {{ r }}><b style="font-weight:600">{{ t.cap_value|money }}</b></td><td {{ r }}><b style="font-weight:600">{{ t.over_value|money }}</b></td></tr>
   </table></div>
-  {% if t.no_usage %}<p class="muted" style="margin:8px 0 0;font-size:13px">Usage could not be read from SPP for some products.</p>{% endif %}
+  {% if t.usage_note %}<p class="muted" style="margin:8px 0 0;font-size:13px">{{ t.usage_note }}</p>{% endif %}
   {% if t.no_price %}<p class="muted" style="margin:8px 0 0;font-size:13px">Some products have no price in the mapped price lists.</p>{% endif %}
   {% else %}<p class="muted" style="margin:0">No inventory.</p>{% endif %}
 </div>

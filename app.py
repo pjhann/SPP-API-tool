@@ -486,9 +486,9 @@ def customer_subscriptions(cid):
     subs = rows_of(r.json())
     for s in subs:  # inventory comes as items_as_list (documented) or as a product tree under items (as SPP returns it)
         s["inventory"] = s.get("items_as_list") or [x for x in leaves(s.get("items")) if x.get("product")]
-    prices, cur, used = None, "", None
+    prices, cur, used, reason = None, "", None, None
     if any(s["inventory"] for s in subs):
-        used = customer_usage(cid)
+        used, reason = customer_usage(cid)
         try:
             cfg = pricing()
             table, cur, _ = load_prices(cfg)
@@ -500,7 +500,18 @@ def customer_subscriptions(cid):
             app.logger.warning("customer %s prices failed: %s", cid, e)
     for s in subs:
         if s["inventory"]:
-            s["totals"] = inventory_values(s["inventory"], None if used is None else used.get(str(s.get("id")), {}), prices)
+            sid = str(s.get("id"))
+            s["totals"] = t = inventory_values(s["inventory"], None if used is None else used.get(sid, {}), prices)
+            if t["no_usage"]:  # say why Used is n/a
+                if used is None:
+                    t["usage_note"] = f"Usage could not be read from SPP ({reason})."
+                elif not used:
+                    t["usage_note"] = f"No usage row in SPP for customer {cid}."
+                elif sid not in used:
+                    t["usage_note"] = f"SPP usage rows for customer {cid} carry service ids {', '.join(sorted(used))}; none is subscription {sid}."
+                else:
+                    t["usage_note"] = (f"SPP usage row for subscription {sid} has no figures for "
+                                       f"{', '.join(str(i.get('product')) for i in s['inventory'] if i['used'] is None)}.")
     return render_template("customer_subs.html", subs=subs, cid=cid, cur=cur)
 
 
@@ -508,8 +519,8 @@ USAGE_PATH = "/usages"
 
 
 def customer_usage(cid):
-    """{service id: {product code: {used, capacity, overage}}} of one customer from SPP's partner usage list,
-    or None when it cannot be read. Figures sit on the level PRODUCT nodes of each row's items tree."""
+    """({service id: {product code: {used, capacity, overage}}} of one customer from SPP's partner usage list, None),
+    or (None, short reason) when it cannot be read. Figures sit on the level PRODUCT nodes of each row's items tree."""
     def products(nodes):
         for x in nodes or []:
             if x.get("level") == "PRODUCT":
@@ -518,13 +529,16 @@ def customer_usage(cid):
     try:
         out = {}
         for row in all_pages(USAGE_PATH):
-            if str(row.get("customer").get("id")) == cid:
-                out.setdefault(str(row.get("service").get("id")), {}).update(
+            if not isinstance(row, dict) or not all(isinstance(row.get(k), dict) for k in ("customer", "service", "items")):
+                continue  # one malformed row must not hide the others
+            if str(row["customer"].get("id")) == cid:
+                out.setdefault(str(row["service"].get("id")), {}).update(
                     {x.get("product"): {k: num(x.get(k)) for k in ("used", "capacity", "overage")}
-                     for x in products(row.get("items").get("children"))})
-        return out
-    except (requests.RequestException, ValueError, AttributeError, TypeError):
-        return None
+                     for x in products(row["items"].get("children"))})
+        return out, None
+    except (requests.RequestException, ValueError, AttributeError, TypeError) as e:  # reason: never the message (URL, body)
+        resp = getattr(e, "response", None)
+        return None, f"SPP answered {resp.status_code}" if resp is not None else type(e).__name__
 
 
 @app.get("/customers/names.json")
