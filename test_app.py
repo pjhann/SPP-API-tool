@@ -426,18 +426,19 @@ def inventory_part(monkeypatch, usage=(), price_of=None, prices_down=False):
 
 
 def usage_row(customer, service, *products):
-    """A /usages row as the API doc shows it: product figures on PRODUCT nodes under FAMILY -> TYPE."""
-    return {"partner": {"id": "r1", "name": "Elisa Oyj"}, "customer": {"id": customer, "name": "x"},
-            "service": {"id": service, "name": "x"}, "modified": "2026-12-29T10:08:13.010Z",
-            "items": {"children": [{"product": "PUBLIC", "level": "FAMILY", "used": 99, "children": [
-                {"product": "SSL", "level": "TYPE", "used": 99,
-                 "children": [dict(level="PRODUCT", moved_to={"moved": 0}, **p) for p in products]}]}]}}
+    """A /usages row as SPP returns it: one per customer service, figures on PRODUCT nodes under FAMILY -> TYPE -> CATEGORY."""
+    return {"partner": {"id": "r1", "name": "Elisa Oyj"}, "modified": "2026-12-13T04:03:19.726732Z",
+            "customer": {"id": customer, "name": "x"}, "service": {"id": service, "name": "x"},
+            "items": {"children": [{"friendly_name": "Public Certificates", "level": "FAMILY", "children": [
+                {"friendly_name": "SSL Certificates", "level": "TYPE", "children": [
+                    {"friendly_name": "OV", "level": "CATEGORY",
+                     "children": [dict(level="PRODUCT", friendly_name="x", **p) for p in products]}]}]}]}}
 
 
 OV = {"product": "PUB_SSL_OV_SDC", "used": 7, "capacity": 6, "overage": 1}
 DV = {"product": "PUB_SSL_DV_SDC", "used": "2", "capacity": 3, "overage": 0}
-USAGE = [usage_row(7, "sub-1", OV, DV),
-         usage_row(8, "sub-1", dict(OV, used=99, capacity=1, overage=98))]  # partner-wide list: other customers' rows are skipped
+USAGE = [usage_row(7, "svc-7", OV, DV),  # service id is never a subscription id
+         usage_row(8, "svc-8", dict(OV, used=99, capacity=1, overage=98))]  # partner-wide list: other customers' rows are skipped
 
 
 def test_customer_inventory_capacity_used_overage_values(monkeypatch):
@@ -448,18 +449,26 @@ def test_customer_inventory_capacity_used_overage_values(monkeypatch):
     assert cell(rows[2]) == ["DV SSL", "PUB_SSL_DV_SDC", "3", "2", "12,00"]  # overage 0: blank, no overage value
     assert cell(rows[3]) == ["Total", "72,00", "10,00"]
     assert "This term" not in part and "Next term" not in part and "no price" not in part
-    assert not any(x in part for x in ("Usage could not", "No usage row", "SPP usage row"))
-    assert inventory_part(monkeypatch, [[usage_row(8, "sub-9", DV)], [USAGE[0]], []])[0] == rows  # figures on page 1 are read
+    assert "Usage is for the customer's service as a whole" not in part  # one subscription: nothing shared
+    assert not any(x in part for x in ("Usage could not", "No usage row", "SPP usage for"))
+    assert inventory_part(monkeypatch, [[usage_row(8, "svc-9", DV)], [USAGE[0]], []])[0] == rows  # figures on page 1 are read
 
 
-def test_customer_inventory_usage_per_subscription(monkeypatch):
+def test_customer_inventory_usage_merged_per_customer(monkeypatch):
     cust = [{"id": 7, "name": "Acme Oy", "partner_account": {"id": "r1"}, "services": []}]
     subs = [{"id": f"sub-{n}", "state": "ACTIVE", "items_as_list": [{"product": "PUB_SSL_OV_SDC", "current_total": 5}]} for n in (1, 2)]
     c = spp_stub(monkeypatch, cust, [{"id": "r1", "name": "Elisa Oyj"}], subs,
-                 [usage_row("7", "sub-1", OV), usage_row("7", "sub-2", dict(OV, used=2, overage=0))])
+                 [usage_row("7", "svc-a", OV), usage_row("7", "svc-b", dict(OV, used=2, overage=None))])
     part = c.get("/customers/7/subscriptions").get_data(as_text=True)
-    used = [re.findall(r"<td[^>]*>([^<]*)</td>", t)[1] for t in part.split("Subscription sub-")[1:]]
-    assert used == ["7", "2"]  # same product in two subscriptions: never summed to 9
+    cells = [re.findall(r"<td[^>]*>([^<]*)</td>", t) for t in part.split("Subscription sub-")[1:]]
+    assert [x[:3] for x in cells] == [["12", "9", "1"]] * 2  # customer's rows summed, same figures in both boxes
+    assert part.count("Usage is for the customer's service as a whole, not per subscription.") == 2
+
+
+def test_customer_usage_sums_numbers_only(monkeypatch):
+    monkeypatch.setattr(a, "all_pages", lambda p: [usage_row(7, "svc-a", dict(OV, overage="x")),
+                                                    usage_row(7, "svc-b", dict(OV, used=None, overage="x"))])
+    assert a.customer_usage("7") == ({"PUB_SSL_OV_SDC": {"used": 7, "capacity": 12, "overage": None}}, None)
 
 
 def test_customer_inventory_without_usage_or_price(monkeypatch):
@@ -467,10 +476,10 @@ def test_customer_inventory_without_usage_or_price(monkeypatch):
     rows, part = inventory_part(monkeypatch, None)  # usage call answers 500
     assert cell(rows[1]) == ["OV SSL", "PUB_SSL_OV_SDC", "5", "n/a", "50,00"]
     assert "Usage could not be read from SPP (SPP answered 500)." in part
-    rows, part = inventory_part(monkeypatch, [usage_row(7, "sub-1", OV)])  # no usage node for DV SSL
+    rows, part = inventory_part(monkeypatch, [usage_row(7, "svc-7", OV)])  # no usage node for DV SSL
     assert cell(rows[1]) == ["OV SSL", "PUB_SSL_OV_SDC", "6", "7", "1", "60,00", "10,00"]
     assert cell(rows[2]) == ["DV SSL", "PUB_SSL_DV_SDC", "3", "n/a", "12,00"]
-    assert "SPP usage row for subscription sub-1 has no figures for PUB_SSL_DV_SDC." in part
+    assert "SPP usage for customer 7 has no figures for PUB_SSL_DV_SDC." in part
     rows, part = inventory_part(monkeypatch, USAGE, {"PUB_SSL_OV_SDC": "10.00"})  # DV SSL has no price
     assert cell(rows[2]) == ["DV SSL", "PUB_SSL_DV_SDC", "3", "2"] and cell(rows[3])[:3] == ["Total", "60,00", "10,00"]
     assert "Some products have no price" in part and "Usage could not" not in part
@@ -480,18 +489,19 @@ def test_customer_inventory_without_usage_or_price(monkeypatch):
 
 
 def test_customer_inventory_usage_note_names_the_cause(monkeypatch):
-    rows, part = inventory_part(monkeypatch, [usage_row(8, "sub-1", OV)])
+    rows, part = inventory_part(monkeypatch, [usage_row(8, "svc-8", OV)])
     assert "No usage row in SPP for customer 7." in part and "n/a" in rows[1]
-    rows, part = inventory_part(monkeypatch, [usage_row(7, "sub-9", OV), usage_row(7, "sub-8", DV)])
-    assert "SPP usage rows for customer 7 carry service ids sub-8, sub-9; none is subscription sub-1." in part
+    rows, part = inventory_part(monkeypatch, [usage_row(7, "svc-7", dict(OV, product="PUB_SSL_EV_SDC"))])
+    assert "SPP usage for customer 7 has no figures for the products of this subscription." in part and "n/a" in rows[1]
+    assert "not per subscription" not in part
 
 
 def test_customer_inventory_skips_malformed_usage_rows(monkeypatch):
-    bad = [dict(usage_row(7, "sub-1", OV), customer=None), {k: v for k, v in usage_row(7, "sub-1", OV).items() if k != "service"},
-           dict(usage_row(7, "sub-1", OV), items=None), "junk"]
-    rows, part = inventory_part(monkeypatch, bad + [usage_row(7, "sub-1", OV, DV)])
+    bad = [dict(usage_row(7, "svc-7", OV), customer=None), {k: v for k, v in usage_row(7, "svc-7", OV).items() if k != "service"},
+           dict(usage_row(7, "svc-7", OV), items=None), "junk"]
+    rows, part = inventory_part(monkeypatch, bad + [usage_row(7, "svc-7", OV, DV)])
     assert [x for x in rows[1].split("|") if x.strip()][2:5] == ["6", "7", "1"]
-    assert not any(x in part for x in ("Usage could not", "No usage row", "SPP usage row"))
+    assert not any(x in part for x in ("Usage could not", "No usage row", "SPP usage for"))
 
 
 def test_customer_usage_reason_is_status_or_class_name(monkeypatch):
