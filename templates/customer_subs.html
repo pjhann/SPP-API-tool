@@ -21,7 +21,7 @@
   <div class="tbl"><table><tr><th>Product</th><th {{ r }}>Capacity</th><th {{ r }}>Used</th><th {{ r }}>Overage</th>
     <th {{ r }}>Capacity value{% if cur %} ({{ cur }}){% endif %}</th><th {{ r }}>Overage value{% if cur %} ({{ cur }}){% endif %}</th></tr>
   {% for it in sub.inventory %}<tr><td>{{ it.friendly_name or it.product }}<small class="muted" style="display:block">{{ it.product }}</small></td>
-    <td {{ r }}>{{ it.current_total if it.current_total is not none }}</td><td {{ r }}>{{ n|format(it.used) if it.used is not none else 'n/a' }}</td>
+    <td {{ r }}>{{ n|format(it.cap) if it.cap is not none }}</td><td {{ r }}>{{ n|format(it.used) if it.used is not none else 'n/a' }}</td>
     <td {{ r }}>{{ n|format(it.over) if it.over is not none }}</td><td {{ r }}>{{ it.cap_value|money }}</td><td {{ r }}>{{ it.over_value|money }}</td></tr>{% endfor %}
   <tr><td><b style="font-weight:600">Total</b></td><td></td><td></td><td></td>
     <td {{ r }}><b style="font-weight:600">{{ t.cap_value|money }}</b></td><td {{ r }}><b style="font-weight:600">{{ t.over_value|money }}</b></td></tr>
