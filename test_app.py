@@ -321,7 +321,14 @@ def test_add_inventory_shortcut(monkeypatch):
     assert "<script>x" not in page and 'value="&lt;script&gt;x"' in page
     r = c.get("/bulk/inventory")
     assert r.status_code == 200 and 'required value=""' in r.get_data(as_text=True)
-    assert 'value="7"' not in c.get("/bulk/subscriptions?customer_id=7").get_data(as_text=True)
+    page = c.get("/customers").get_data(as_text=True)
+    assert 'class="btn dark" style="padding:6px 14px;font-size:13px" href="/bulk/subscriptions?customer_id=7">Add subscription</a>' in page
+    page = c.get("/bulk/subscriptions?customer_id=7").get_data(as_text=True)
+    assert 'name="customer_id" list="cust-ids" autocomplete="off" required value="7"' in page
+    page = c.get("/bulk/subscriptions?customer_id=%3Cscript%3Ex").get_data(as_text=True)
+    assert "<script>x" not in page and 'value="&lt;script&gt;x"' in page
+    r = c.get("/bulk/subscriptions")
+    assert r.status_code == 200 and 'autocomplete="off" required value=""' in r.get_data(as_text=True)
 
 
 def test_customers_filtered_by_reseller(monkeypatch):

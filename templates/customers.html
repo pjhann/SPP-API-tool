@@ -51,6 +51,7 @@
     <span class="hide-sm cid">{% for s in svcs %}{% for sub in s.service_subscriptions or [] %}<span style="display:block">{{ sub.id }}</span>{% endfor %}{% endfor %}</span>
     <span class="hide-sm">{% if c.license_enforcement %}<span class="pill">{{ c.license_enforcement }}</span>{% endif %}</span></summary>
   <div style="padding:4px 4px 10px">
+  <p style="margin:4px 10px 10px"><a class="btn dark" style="padding:6px 14px;font-size:13px" href="{{ url_for('bulk_form', kind='subscriptions', customer_id=c.id) }}">Add subscription</a></p>
   <div data-subs="{{ url_for('customer_subscriptions', cid=c.id) }}"><p class="muted" style="margin:4px 10px 12px">Loading subscriptions…</p></div>
   </div>
 </details>
