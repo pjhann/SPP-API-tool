@@ -6,6 +6,7 @@
 .cat summary::before{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s;flex:none}
 .cat[open] summary::before{transform:rotate(45deg)}
 .cat .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;padding:0 14px 14px}
+.cat h4{margin:0 18px 6px;font-size:12px;font-weight:600;color:var(--muted)}
 .prod{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--soft);border-radius:12px;padding:6px 6px 6px 14px}
 .prod span{min-width:0;font-size:13px;font-weight:500}.prod small{display:block;color:var(--muted);font-weight:400;font-size:11px;overflow-wrap:anywhere}
 .prod input{width:5.5em;flex:none;background:#fff}
@@ -143,9 +144,12 @@ button:disabled{opacity:.4;cursor:not-allowed}[hidden]{display:none!important}
     {% for cat, prods in groups %}
     <details class="cat" {{ 'open' if loop.first }}>
       <summary>{{ cat }} <span class="pill" data-count hidden></span><span class="muted" style="margin-left:auto;font-weight:400;font-size:12px">{{ prods|length }} products</span></summary>
-      <div class="grid">{% for code, label in prods.items() %}
-        <div class="prod"><span id="l_{{ code }}">{{ label }}<small>{{ code }}</small></span>
+      {% for sub, codes in (ssl_sections if cat == 'SSL/TLS' else [('', prods)]) %}
+      {% if sub %}<h4>{{ sub }}</h4>{% endif %}
+      <div class="grid">{% for code in codes %}
+        <div class="prod"><span id="l_{{ code }}">{{ prods[code] }}<small>{{ code }}</small></span>
         <input aria-labelledby="l_{{ code }}" name="qty_{{ code }}" type="number" min="1" step="1" placeholder="0"></div>{% endfor %}</div>
+      {% endfor %}
     </details>
     {% endfor %}
     <div class="actionbar"><span id="sel" class="muted" aria-live="polite">No products selected</span><button class="dark" id="review">Review order</button></div>

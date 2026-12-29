@@ -124,6 +124,15 @@ PRODUCT_GROUPS = [
         "PRIV_CS_CLM": "CLM private code signing", "PUB_DEVICE_CLM": "CLM public device",
         "PRIV_DEVICE_CLM": "CLM private device", "PUB_MARK_CLM": "CLM public mark", "PRIV_MARK_CLM": "CLM private mark"}),
 ]
+# Sub-sections of the SSL/TLS panel on the order form (display only; labels come from PRODUCT_GROUPS).
+SSL_SECTIONS = [
+    ("DV", ["PUB_SSL_DV_SDC", "PUB_SSL_DV_MDC", "PUB_SSL_DV_WC"]),
+    ("OV", ["PUB_SSL_OV_SDC", "PUB_SSL_OV_MDC", "PUB_SSL_OV_MDC2", "PUB_SSL_OV_MDC4", "PUB_SSL_OV_WC"]),
+    ("EV", ["PUB_SSL_EV_SDC", "PUB_SSL_EV_MDC"]),
+    ("Qualified", ["PUB_SSL_QWAC_SDC", "PUB_SSL_QWAC_MDC", "PUB_SSL_QWAC_PSD2_SDC", "PUB_SSL_QWAC_PSD2_MDC"]),
+    ("Flex", ["PUB_SSL_ALL_FLEX", "PUB_SSL_OVEV_FLEX", "PUB_SSL_DV_FLEX", "PUB_SSL_OV_FLEX", "PUB_SSL_EV_FLEX"]),
+    ("Domain", ["PUB_DOMAIN_FLEX", "PUB_DOMAIN_DV", "PUB_DOMAIN_OV", "PUB_DOMAIN_EV", "PUB_DOMAIN_QWAC", "PUB_DOMAIN_QWAC_PSD2"]),
+]
 PRODUCT_INFO = {code: (cat, label) for cat, g in PRODUCT_GROUPS for code, label in g.items()}
 PRODUCTS = list(PRODUCT_INFO)
 MAX_FORM_SUBS = 10  # subscriptions per form submit
@@ -213,7 +222,7 @@ def csrf_check():
 @app.context_processor
 def inject():
     session.setdefault("csrf", secrets.token_urlsafe(16))
-    return {"csrf": session["csrf"], "is_admin": role() == "admin", "account": conf("account_id"), "max_subs": MAX_FORM_SUBS, "products": PRODUCTS, "groups": PRODUCT_GROUPS, "info": PRODUCT_INFO, "terms": TERMS, "plans": PLANS}
+    return {"csrf": session["csrf"], "is_admin": role() == "admin", "account": conf("account_id"), "max_subs": MAX_FORM_SUBS, "products": PRODUCTS, "groups": PRODUCT_GROUPS, "ssl_sections": SSL_SECTIONS, "info": PRODUCT_INFO, "terms": TERMS, "plans": PLANS}
 
 
 # ---------- users ----------

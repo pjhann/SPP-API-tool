@@ -112,6 +112,23 @@ def test_product_groups_cover_spp_enum():
     assert a.PRODUCT_INFO["CLM_STD"][0] == "Automation (CLM)"
 
 
+def test_ssl_sections_cover_ssl_group():
+    codes = [c for _, cs in a.SSL_SECTIONS for c in cs]
+    assert len(codes) == len(set(codes)) and set(codes) == set(dict(a.PRODUCT_GROUPS)["SSL/TLS"])
+
+
+def test_inventory_form_groups_ssl(monkeypatch):
+    monkeypatch.setattr(a.spp, "call", lambda *x, **k: FakeResp())
+    c = a.app.test_client()
+    with c.session_transaction() as s:
+        s["user"], s["csrf"] = "u", "t"
+        s["login_at"] = int(time.time())
+    page = c.get("/bulk/inventory").get_data(as_text=True)
+    heads = [page.index(f"<h4>{h}</h4>") for h in ("DV", "OV", "EV", "Qualified", "Flex", "Domain")]
+    assert heads == sorted(heads) and page.index("<h4>Domain</h4>") < page.index("S/MIME (email)")
+    assert all(page.count(f'name="qty_{code}"') == 1 for code in a.PRODUCTS)
+
+
 def test_inventory_preview_shows_price(monkeypatch):
     calls = []
     held = {"items": {"children": [{"product": "PUB_SSL", "children": [
