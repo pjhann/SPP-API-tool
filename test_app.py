@@ -579,6 +579,18 @@ def test_customers_filtered_by_reseller(monkeypatch):
     assert "not used together" not in c.get("/customers?reseller=Elisa+Oyj&q=x").get_data(as_text=True)
 
 
+def test_customers_page_shows_filtered_count(monkeypatch):
+    mk = lambda i, pa: {"id": i, "name": f"Cust {i}", "partner_account": pa, "services": []}
+    cust = [mk(1, {"id": "r1"}), mk(2, {"id": "123"}), mk(3, {"id": "r1"}), mk(4, {"id": "r9", "name": "Unlisted Oy"}), mk(5, {"id": "r1"})]
+    c = spp_stub(monkeypatch, cust, [{"id": "r1", "name": "Elisa Oyj"}])
+    span = lambda q: f'<span class="muted">{q}</span>'
+    assert span("1/3 · 5 customers") in c.get("/customers?size=2").get_data(as_text=True)
+    assert span("1/2 · 3 customers") in c.get("/customers?reseller=Elisa+Oyj&size=2").get_data(as_text=True)
+    assert span("2/2 · 3 customers") in c.get("/customers?reseller=Elisa+Oyj&size=2&page=1").get_data(as_text=True)
+    assert span("1/1 · 1 customer") in c.get("/customers?reseller=Mintly+Oy").get_data(as_text=True)
+    assert span("1/1 · 0 customers") in c.get("/customers?q=zzz-no-match").get_data(as_text=True)
+
+
 def test_customers_page_survives_spp_failures_and_odd_paging(monkeypatch):
     mk = lambda i: {"id": i, "name": f"Cust {i}", "partner_account": {"id": "r1"}, "services": []}
     c = spp_stub(monkeypatch, [mk(1), mk(2), mk(3)], [{"id": "r1", "name": "Elisa Oyj"}])
@@ -651,11 +663,11 @@ def test_customers_search_and_filters(monkeypatch):
 
 def test_customers_page_label(monkeypatch):
     c = customer_mix(monkeypatch)
-    label = lambda url, want: f'<span class="muted">{want}</span>' in c.get(url).get_data(as_text=True)
+    label = lambda url, want: f'<span class="muted">{want} · ' in c.get(url).get_data(as_text=True)
     assert label("/customers?size=3", "1/2") and label("/customers?size=3&page=1", "2/2")  # 4 customers, rounded up
     assert label("/customers?reseller=Elisa+Oyj&size=2", "1/2") and label("/customers?q=xyz", "1/1")  # filtered count; none
     page = c.get("/customers?size=3&page=9").get_data(as_text=True)  # past the end: no redirect
-    assert '<span class="muted">10/2</span>' in page and "&larr; Prev" in page and "Next &rarr;" not in page
+    assert '<span class="muted">10/2 · 4 customers</span>' in page and "&larr; Prev" in page and "Next &rarr;" not in page
     assert "Page 0" not in c.get("/customers").get_data(as_text=True)
 
 

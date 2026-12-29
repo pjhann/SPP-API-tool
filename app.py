@@ -501,7 +501,7 @@ def customers():
     g = request.args.get
     nf = bool(sel) + (g("active") in ("yes", "no")) + (g("enforcement") in ("enabled", "disabled"))
     return render_template("customers.html", p=p, rows=rows, error=err, sel=sel, has_next=has_next, pages=pages, nf=nf,
-                           resellers=sorted(set(names.values()) | ({sel} if sel else set()), key=str.lower))
+                           total=len(mine), resellers=sorted(set(names.values()) | ({sel} if sel else set()), key=str.lower))
 
 
 @app.get("/customers/<cid>/subscriptions")
