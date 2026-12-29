@@ -218,7 +218,7 @@ def test_inventory_preview_shows_price(monkeypatch):
     assert calls[1][2]["items_as_list"] == [{"product": "PUB_SSL_OV_WC", "current_total": 3, "future_total": 0, "total": 3},
                                           {"product": "PRIV_SSL_WC", "current_total": 2, "future_total": 0, "total": 2}]
     calls[:] = []  # issue #103: SPP answered 400 "Total should be provided." to this order
-    issue = {"csrf": "t", "customer_id": "7", "subscription_id": "9", "term": "ONE_YEAR", "start_date": "2026-01-08",
+    issue = {"csrf": "t", "customer_id": "7", "subscription_id": "9", "term": "ONE_YEAR", "start_date": "08/01/2026",
              "qty_PUB_SSL_OV_SDC": "1", "qty_PUB_SSL_OV_WC": "1"}
     page = c.post("/bulk/inventory/preview", data=issue, follow_redirects=True).get_data(as_text=True)
     body = {"items_as_list": [{"product": "PUB_SSL_OV_SDC", "current_total": 1, "future_total": 0, "total": 1},
@@ -364,6 +364,17 @@ def test_form_start_date_is_dd_mm_yyyy(monkeypatch):
     assert "start_date" not in sent[-1] and "Start now" in page
     page = c.post("/bulk/inventory/preview", data={**inv, "start_date": "31/02/2026"}, follow_redirects=True).get_data(as_text=True)
     assert bad in page and "Confirm and submit" not in page
+    page = c.post("/bulk/subscriptions/preview", data={"csrf": "t", "customer_id": "7", "start_date": "25/12/2026"},
+                  follow_redirects=True).get_data(as_text=True)
+    assert a.STORE[page.split('name="token" value="')[1].split('"')[0]]["jobs"][0]["json"]["start_date"] == "2026-12-25T00:00:00Z"
+    for v in ("12/25/2026", "2026-11-25", "25.11.2026", "31/02/2026"):  # only dd/mm/yyyy, never dt()'s CSV formats
+        bad, n = f"bad start_date {v}, use e.g. 25/11/2026", len(sent)
+        page = c.post("/bulk/subscriptions/preview", data={"csrf": "t", "customer_id": "7", "start_date": v},
+                      follow_redirects=True).get_data(as_text=True)
+        assert f"Subscription 1: {bad}" in page and "Confirm and submit" not in page and not list(a.STORE.values())[-1]["jobs"]
+        page = c.post("/bulk/inventory/preview", data={**inv, "start_date": v}, follow_redirects=True).get_data(as_text=True)
+        assert f"line 2: {bad}" in page and "Confirm and submit" not in page and not list(a.STORE.values())[-1]["jobs"]
+        assert len(sent) == n  # nothing reached SPP, not even a price preview
 
 
 def test_customer_subscription_dates_dd_mm_yyyy(monkeypatch):
