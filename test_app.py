@@ -254,7 +254,7 @@ def spp_stub(monkeypatch, cust, resellers, subs=None, usage=(), pricelist=None):
         def __init__(self, body): self.body = body
         def raise_for_status(self):
             if not self.ok:
-                raise a.requests.HTTPError(self.status_code)
+                raise a.requests.HTTPError(self.status_code, response=self)
         def json(self): return self.body
     def call(m, p, params=None, **kw):
         page = (params or {}).get("page", 0)
@@ -351,7 +351,8 @@ def test_customer_inventory_capacity_used_overage_values(monkeypatch):
     assert cell(rows[1]) == ["OV SSL", "PUB_SSL_OV_SDC", "6", "7", "1", "60,00", "10,00"]  # API capacity, not current_total 5
     assert cell(rows[2]) == ["DV SSL", "PUB_SSL_DV_SDC", "3", "2", "12,00"]  # overage 0: blank, no overage value
     assert cell(rows[3]) == ["Total", "72,00", "10,00"]
-    assert "This term" not in part and "Next term" not in part and "Usage could not" not in part and "no price" not in part
+    assert "This term" not in part and "Next term" not in part and "no price" not in part
+    assert not any(x in part for x in ("Usage could not", "No usage row", "SPP usage row"))
     assert inventory_part(monkeypatch, [[usage_row(8, "sub-9", DV)], [USAGE[0]], []])[0] == rows  # figures on page 1 are read
 
 
@@ -368,16 +369,38 @@ def test_customer_inventory_usage_per_subscription(monkeypatch):
 def test_customer_inventory_without_usage_or_price(monkeypatch):
     cell = lambda row: [x for x in row.split("|") if x.strip()]
     rows, part = inventory_part(monkeypatch, None)  # usage call answers 500
-    assert cell(rows[1]) == ["OV SSL", "PUB_SSL_OV_SDC", "5", "n/a", "50,00"] and "Usage could not be read from SPP" in part
+    assert cell(rows[1]) == ["OV SSL", "PUB_SSL_OV_SDC", "5", "n/a", "50,00"]
+    assert "Usage could not be read from SPP (SPP answered 500)." in part
     rows, part = inventory_part(monkeypatch, [usage_row(7, "sub-1", OV)])  # no usage node for DV SSL
     assert cell(rows[1]) == ["OV SSL", "PUB_SSL_OV_SDC", "6", "7", "1", "60,00", "10,00"]
-    assert cell(rows[2]) == ["DV SSL", "PUB_SSL_DV_SDC", "3", "n/a", "12,00"] and "Usage could not be read from SPP" in part
+    assert cell(rows[2]) == ["DV SSL", "PUB_SSL_DV_SDC", "3", "n/a", "12,00"]
+    assert "SPP usage row for subscription sub-1 has no figures for PUB_SSL_DV_SDC." in part
     rows, part = inventory_part(monkeypatch, USAGE, {"PUB_SSL_OV_SDC": "10.00"})  # DV SSL has no price
     assert cell(rows[2]) == ["DV SSL", "PUB_SSL_DV_SDC", "3", "2"] and cell(rows[3])[:3] == ["Total", "60,00", "10,00"]
     assert "Some products have no price" in part and "Usage could not" not in part
     rows, part = inventory_part(monkeypatch, USAGE, prices_down=True)  # price lists cannot be read: capacity and used still show
     assert cell(rows[1]) == ["OV SSL", "PUB_SSL_OV_SDC", "6", "7", "1"] and "Some products have no price" in part
     assert cell(rows[3])[:2] == ["Total", "Some products have no price in the mapped price lists."]  # blank totals, not 0,00
+
+
+def test_customer_inventory_usage_note_names_the_cause(monkeypatch):
+    rows, part = inventory_part(monkeypatch, [usage_row(8, "sub-1", OV)])
+    assert "No usage row in SPP for customer 7." in part and "n/a" in rows[1]
+    rows, part = inventory_part(monkeypatch, [usage_row(7, "sub-9", OV), usage_row(7, "sub-8", DV)])
+    assert "SPP usage rows for customer 7 carry service ids sub-8, sub-9; none is subscription sub-1." in part
+
+
+def test_customer_inventory_skips_malformed_usage_rows(monkeypatch):
+    bad = [dict(usage_row(7, "sub-1", OV), customer=None), {k: v for k, v in usage_row(7, "sub-1", OV).items() if k != "service"},
+           dict(usage_row(7, "sub-1", OV), items=None), "junk"]
+    rows, part = inventory_part(monkeypatch, bad + [usage_row(7, "sub-1", OV, DV)])
+    assert [x for x in rows[1].split("|") if x.strip()][2:5] == ["6", "7", "1"]
+    assert not any(x in part for x in ("Usage could not", "No usage row", "SPP usage row"))
+
+
+def test_customer_usage_reason_is_status_or_class_name(monkeypatch):
+    monkeypatch.setattr(a, "all_pages", lambda p: (_ for _ in ()).throw(a.requests.ConnectionError("https://x?token=secret")))
+    assert a.customer_usage("7") == (None, "ConnectionError")
 
 
 def test_scm_url_filter(monkeypatch):
