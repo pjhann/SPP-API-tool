@@ -1055,7 +1055,15 @@ def dt(v):
     return None
 
 
-def parse_subs(rows):
+def form_dt(v):
+    """Form start dates are dd/mm/yyyy only, so 12/25/2026 is rejected instead of read as a US date."""
+    try:
+        return datetime.strptime(v.strip(), "%d/%m/%Y").strftime("%Y-%m-%dT00:00:00Z")
+    except ValueError:
+        return None
+
+
+def parse_subs(rows, dt=dt):
     jobs, errs = [], []
     for n, r in enumerate(rows, 2):  # line 1 is the header
         cid = r.pop("customer_id", "")
@@ -1082,7 +1090,7 @@ def parse_subs(rows):
     return jobs, errs
 
 
-def parse_inv(rows):
+def parse_inv(rows, dt=dt):
     # One row per product; rows with the same customer, subscription, term, start date and reference become one order.
     groups, errs, skipped = {}, [], []
     for n, r in enumerate(rows, 2):
@@ -1272,11 +1280,8 @@ def bulk_preview(kind):
     if len(rows) > MAX_ROWS:
         return render_template("bulk.html", kind=kind, error=f"Max {MAX_ROWS} rows per upload, got {len(rows)}.")
     is_form = not (f and f.filename)
-    if is_form:  # the form takes dd/mm/yyyy; CSVs keep dt()'s formats, where 05/06/2026 is US
-        for r in rows:
-            if d := iso_day(r["start_date"]):
-                r["start_date"] = d.isoformat()
-    jobs, errs, *rest = KINDS[kind](rows)  # parse_inv also returns rows skipped for quantity 0
+    # the form takes dd/mm/yyyy only; CSVs keep dt()'s formats, where 05/06/2026 is US
+    jobs, errs, *rest = KINDS[kind](rows, form_dt if is_form else dt)  # parse_inv also returns rows skipped for quantity 0
     skipped = rest[0] if rest else []
     if is_form:
         errs = [(n, m.replace("e.g. 2026-11-25", "e.g. 25/11/2026")) for n, m in errs]

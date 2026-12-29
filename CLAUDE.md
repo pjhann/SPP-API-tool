@@ -41,7 +41,8 @@ from Sectigo's Excel export, users with admin/user roles. See `README.md` for ru
   figures `used`/`capacity`/`overage` on `level: PRODUCT` nodes of the `items.children` tree). `service.id` is not the
   subscription id from `GET /customers/{id}/servicesubscriptions`; the app merges a customer's rows per product (summed) and
   shows those figures for every subscription holding the product.
-- Dates must be ISO date-time; CSV dates from Excel (`11/25/2026`, `25.11.2026`) are converted by `dt()`.
+- Dates must be ISO date-time. Form start dates are dd/mm/yyyy only (`form_dt()`); `dt()`'s formats (Excel `11/25/2026`,
+  `25.11.2026`, ISO) apply to CSV uploads only.
 
 ## Design
 - Background: teal→black gradient (`#003330` → `#050505`), full-height dark menu, white rounded top card.
