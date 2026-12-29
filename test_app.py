@@ -640,6 +640,7 @@ def test_subscription_recap_and_inventory_csv(monkeypatch, tmp_path):
     token = page.split('name="token" value="')[1].split('"')[0]
     page = c.post("/bulk/run", data={"csrf": "t", "token": token}, follow_redirects=True).get_data(as_text=True)
     assert "Subscriptions created" in page and "new-1" in page and "Enterprise CLM Std" in page
+    assert 'href="/bulk/inventory?customer_id=7&amp;subscription_id=new-1">Add inventory</a>' in page
     csv_text = c.get(f"/bulk/results/{token}/inventory.csv").get_data(as_text=True).splitlines()
     assert csv_text[0] == "customer_id,subscription_id,product,quantity"
     assert csv_text[1:] == [f"7,new-1,{p},0" for p in a.INVENTORY_TEMPLATE_PRODUCTS]
