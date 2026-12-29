@@ -238,6 +238,50 @@ def test_settings(monkeypatch, tmp_path):
     assert a.conf("account_id") == "acc-2" and a.conf("client_secret") == "new-secret" and a.conf("base_url") == "https://api.example/partner"
     assert a.load_settings()["client_id"] == "cid2" and os.stat(a.SETTINGS_FILE).st_mode & 0o077 == 0
     assert "new-secret" not in c.get("/settings").get_data(as_text=True)
+    assert a.load_settings()["debug"] is False and 'name="debug" >' in c.get("/settings").get_data(as_text=True)
+    c.post("/settings", data={**form, "action": "save", "debug": "on"})
+    assert a.load_settings()["debug"] is True and 'name="debug" checked>' in c.get("/settings").get_data(as_text=True)
+    c.post("/settings", data={**form, "debug": "on"})  # Test connection does not save the box
+    c.post("/settings", data={**form, "action": "save"})
+    assert a.load_settings()["debug"] is False
+
+
+def debug_spp(monkeypatch, tmp_path, debug, answers):
+    monkeypatch.setattr(a, "SETTINGS_FILE", str(tmp_path / "settings.json"))
+    monkeypatch.setattr(a, "SETTINGS", {"debug": debug})
+    monkeypatch.setattr(a.time, "sleep", lambda s: None)
+
+    class Tok:
+        def raise_for_status(self): pass
+        def json(self): return {"access_token": "tok-XYZ", "expires_in": 300}
+
+    class R:
+        def __init__(self, status, text): self.status_code, self.text = status, text
+    monkeypatch.setattr(a.requests, "post", lambda *x, **k: Tok())
+    left = list(answers)
+    monkeypatch.setattr(a.requests, "request", lambda *x, **k: R(*left.pop(0)))
+    return a.SPP({"client_id": "cid", "client_secret": "sec-ABC", "account_id": "acc", "base_url": "https://api.example"})
+
+
+def test_debug_off_writes_no_log(monkeypatch, tmp_path):
+    assert debug_spp(monkeypatch, tmp_path, False, [(200, "[]")]).call("GET", "/customers").status_code == 200
+    assert not (tmp_path / "debug.log").exists()
+
+
+def test_debug_log_one_line_per_attempt_without_credentials(monkeypatch, tmp_path):
+    spp = debug_spp(monkeypatch, tmp_path, True, [(429, "slow"), (200, '[{"id": 1}]'), (201, "x" * (a.DEBUG_MAX_BODY + 5))])
+    assert spp.call("GET", "/customers", params={"page": 0}).status_code == 200
+    spp.call("POST", "/customers", json={"name": "Äcme"})
+    path = tmp_path / "debug.log"
+    assert os.stat(path).st_mode & 0o077 == 0
+    raw = path.read_text(encoding="utf-8")
+    assert "tok-XYZ" not in raw and "sec-ABC" not in raw and "Bearer" not in raw and "cid" not in raw
+    lines = [json.loads(l) for l in raw.splitlines()]
+    assert [set(l) for l in lines] == [{"time", "method", "path", "params", "body", "status", "response", "truncated"}] * 3
+    assert [(l["method"], l["path"], l["params"], l["body"], l["status"]) for l in lines[:2]] == [
+        ("GET", "/customers", {"page": 0}, None, 429), ("GET", "/customers", {"page": 0}, None, 200)]
+    assert lines[1]["response"] == '[{"id": 1}]' and lines[1]["truncated"] is False
+    assert lines[2]["body"] == {"name": "Äcme"} and lines[2]["truncated"] is True and len(lines[2]["response"]) == a.DEBUG_MAX_BODY
 
 
 def test_multiple_subscriptions_from_form(monkeypatch):
