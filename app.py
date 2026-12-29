@@ -496,11 +496,11 @@ def customers():
     names, sel = reseller_names(), request.args.get("reseller", "")
     mine, start = filtered_customers(request.args, names), p["page"] * p["size"]
     rows = [dict(c, reseller=reseller_of(c, names)) for c in mine[start:start + p["size"]]]  # copies: rows are the cache
-    has_next = start + p["size"] < len(mine)
+    has_next, pages = start + p["size"] < len(mine), max(1, -(-len(mine) // p["size"]))
     err = None if all_customers() else "Customers could not be loaded from SPP."  # failed load, not "no customers"
     g = request.args.get
     nf = bool(sel) + (g("active") in ("yes", "no")) + (g("enforcement") in ("enabled", "disabled"))
-    return render_template("customers.html", p=p, rows=rows, error=err, sel=sel, has_next=has_next, nf=nf,
+    return render_template("customers.html", p=p, rows=rows, error=err, sel=sel, has_next=has_next, pages=pages, nf=nf,
                            resellers=sorted(set(names.values()) | ({sel} if sel else set()), key=str.lower))
 
 

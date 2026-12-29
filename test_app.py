@@ -649,6 +649,16 @@ def test_customers_search_and_filters(monkeypatch):
     assert '<option value="yes" selected>Yes</option>' in page and "not used together" not in page
 
 
+def test_customers_page_label(monkeypatch):
+    c = customer_mix(monkeypatch)
+    label = lambda url, want: f'<span class="muted">{want}</span>' in c.get(url).get_data(as_text=True)
+    assert label("/customers?size=3", "1/2") and label("/customers?size=3&page=1", "2/2")  # 4 customers, rounded up
+    assert label("/customers?reseller=Elisa+Oyj&size=2", "1/2") and label("/customers?q=xyz", "1/1")  # filtered count; none
+    page = c.get("/customers?size=3&page=9").get_data(as_text=True)  # past the end: no redirect
+    assert '<span class="muted">10/2</span>' in page and "&larr; Prev" in page and "Next &rarr;" not in page
+    assert "Page 0" not in c.get("/customers").get_data(as_text=True)
+
+
 def test_customers_sort_paging_and_links(monkeypatch):
     c = customer_mix(monkeypatch)
     order = lambda url: [n for n in ("Acme Oy", "ACME Two", "beta Ab", "Cobalt") if n in c.get(url).get_data(as_text=True)]
