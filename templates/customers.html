@@ -11,6 +11,11 @@
 .crow .uri{display:block;font-size:12px;color:var(--muted);font-weight:400}
 .cid{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
 .sub-box{border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:0 0 10px}
+/* inventory: Capacity, Used, Overage share one width, the value columns fit content, Product (auto) takes the rest;
+   width:100% on Product would make Chrome drop the 7.5em */
+.inv th:nth-child(n+2){width:7.5em}
+.inv th:nth-child(n+5){width:1%}
+.inv :is(th,td):last-child{padding-left:36px}
 .ctools{display:flex;flex-wrap:wrap;align-items:flex-end}
 .ctools .btn,.ctools button{margin:0 12px 12px 0}
 .cfilters{margin:0 0 14px}
