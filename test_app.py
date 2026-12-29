@@ -908,6 +908,18 @@ def test_report_filters_issue_date_range():
     assert f(**{"from": "15/01/2026", "to": "31/01/2026"}) == rows[1:3]      # DD/MM/YYYY works like ISO
 
 
+def test_report_filters_customer_search():
+    rows = [{"status": "Issued", "customer_name": "ACME Oy", "reseller_name": "R1"},
+            {"status": "Revoked", "customer_name": "Big Acme", "reseller_name": "R2"},
+            {"status": "Issued", "customer_name": "Other", "reseller_name": "R1"},
+            {"status": "Issued", "customer_name": None}, {"status": "Issued"}]
+    f = lambda **kw: a.report_filters(rows, {"status": "", **kw})
+    assert f(q="  acme ") == rows[:2] and f(q="BIG") == [rows[1]]   # case-insensitive contains, trimmed
+    assert f(q="") == rows and f(q="   ") == rows and f() == rows   # empty: no filter
+    assert f(q="acme", reseller="R1") == [rows[0]] and a.report_filters(rows, {"q": "acme"}) == [rows[0]]
+    assert f(q="acme", customer="Big Acme") == [rows[1]] and f(q="other", customer="ACME Oy") == []
+
+
 def test_iso_day_formats():
     from datetime import date
     assert a.iso_day("25/11/2026") == a.iso_day(" 2026-11-25 ") == date(2026, 11, 25)
