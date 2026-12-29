@@ -1141,6 +1141,11 @@ def add_future_totals(jobs, errs):
             it["total"] = it["current_total"]  # SPP's validator demands it ("Total should be provided"); not in the reference
 
 
+def cost(amount, currency):
+    """'<amount> <currency>', or '' when there is no amount (0 is a price)."""
+    return "" if amount in (None, "") else f"{amount} {currency or ''}".strip()
+
+
 def add_prices(jobs):
     """Ask SPP what each inventory order would cost (its preview call places no order)."""
     if len(jobs) > 20:  # shortcut: one API call per order, so big CSV uploads skip prices; batch them if needed
@@ -1154,8 +1159,19 @@ def add_prices(jobs):
                 j["price_error"] = f"SPP answered {r.status_code}: {r.text[:200]}"
                 continue
             d = r.json()
-            j["price"] = {k: " ".join(str(p[f]) for f in ("amount", "currency") if p.get(f))
-                          for k, p in (("now", d.get("current_period") or {}), ("next", d.get("future_period") or {}))}
+            price, items = {}, {}  # items: product -> [this period, next term]
+            for i, (k, f) in enumerate((("now", "current_period"), ("next", "future_period"))):
+                p = d.get(f) if isinstance(d, dict) and isinstance(d.get(f), dict) else {}
+                price[k] = cost(p.get("amount"), p.get("currency"))
+                for leaf in leaves(p["items"] if isinstance(p.get("items"), dict) else None):
+                    if c := cost(leaf.get("amount"), p.get("currency")):  # lines have no currency of their own
+                        items.setdefault(leaf.get("product"), ["", ""])[i] = c
+            if not (price["now"] or price["next"] or items):  # never the silent "-" / "-"
+                app.logger.warning("Preview price unreadable, response keys: %s",
+                                   sorted(d) if isinstance(d, dict) else type(d).__name__)
+                j["price_error"] = "SPP answered, but no price could be read."
+                continue
+            j["price"] = {**price, "lines": items}
         except (requests.RequestException, ValueError) as e:  # never block the preview on the price
             j["price_error"] = f"Could not get the price: {e}"
 
