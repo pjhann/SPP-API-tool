@@ -17,10 +17,17 @@
     {% if (sub.details or {}).scm_uri %}<div style="word-break:break-all">SCM URI: <a href="{{ sub.details.scm_uri|scm_url }}" target="_blank" rel="noopener">{{ sub.details.scm_uri }}</a></div>{% endif %}
   </div>
   {% if sub.inventory %}
-  <div class="tbl"><table><tr><th>Product</th><th style="text-align:right">This term</th><th style="text-align:right">Next term</th></tr>
+  {% set r = 'style="text-align:right"'|safe %}{% set n = '%g' %}{% set t = sub.totals %}
+  <div class="tbl"><table><tr><th>Product</th><th {{ r }}>Capacity</th><th {{ r }}>Used</th><th {{ r }}>Overage</th>
+    <th {{ r }}>Capacity value{% if cur %} ({{ cur }}){% endif %}</th><th {{ r }}>Overage value{% if cur %} ({{ cur }}){% endif %}</th></tr>
   {% for it in sub.inventory %}<tr><td>{{ it.friendly_name or it.product }}<small class="muted" style="display:block">{{ it.product }}</small></td>
-    <td style="text-align:right">{{ it.current_total if it.current_total is not none }}</td><td style="text-align:right">{{ it.future_total if it.future_total is not none }}</td></tr>{% endfor %}
+    <td {{ r }}>{{ it.current_total if it.current_total is not none }}</td><td {{ r }}>{{ n|format(it.used) if it.used is not none else 'n/a' }}</td>
+    <td {{ r }}>{{ n|format(it.over) if it.over is not none }}</td><td {{ r }}>{{ it.cap_value|money }}</td><td {{ r }}>{{ it.over_value|money }}</td></tr>{% endfor %}
+  <tr><td><b style="font-weight:600">Total</b></td><td></td><td></td><td></td>
+    <td {{ r }}><b style="font-weight:600">{{ t.cap_value|money }}</b></td><td {{ r }}><b style="font-weight:600">{{ t.over_value|money }}</b></td></tr>
   </table></div>
+  {% if t.no_usage %}<p class="muted" style="margin:8px 0 0;font-size:13px">Usage could not be read from SPP for some products.</p>{% endif %}
+  {% if t.no_price %}<p class="muted" style="margin:8px 0 0;font-size:13px">Some products have no price in the mapped price lists.</p>{% endif %}
   {% else %}<p class="muted" style="margin:0">No inventory.</p>{% endif %}
 </div>
 {% endfor %}

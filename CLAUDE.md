@@ -30,6 +30,7 @@ from Sectigo's Excel export, users with admin/user roles. See `README.md` for ru
   total: held next term + bought.
 - The customer list only has a subscription summary; inventory needs `GET /customers/{id}/servicesubscriptions`.
 - A created object's id is the last segment of the `Location` header.
+- Usage per subscription comes from `GET /customers/{cid}/servicesubscriptions/{id}/usage` (assumed path and `used` field, see the `shortcut:` comment at `USAGE_PATH`).
 - Dates must be ISO date-time; CSV dates from Excel (`11/25/2026`, `25.11.2026`) are converted by `dt()`.
 
 ## Design

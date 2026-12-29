@@ -5,6 +5,7 @@ os.environ.update(SECRET_KEY="x", APP_USER="u", APP_PASSWORD="p", SPP_ACCOUNT_ID
 import csv
 import io
 import json
+import re
 import time
 import pytest
 import app as a
@@ -238,8 +239,8 @@ def test_orders_are_logged_with_customer_name(monkeypatch, tmp_path):
     assert log[0]["body"]["plan"] == "ENTERPRISE_NO_CLM" and "customer_name" not in log[0]["body"]
 
 
-def spp_stub(monkeypatch, cust, resellers, subs=None):
-    """Real customer/reseller lookups on top of a fake SPP; caches emptied."""
+def spp_stub(monkeypatch, cust, resellers, subs=None, usage=(), pricelist=None):
+    """Real customer/reseller lookups on top of a fake SPP; caches emptied. usage: the usage list body, or None for a 500."""
     monkeypatch.undo()  # drop the autouse stubs
     monkeypatch.setattr(a, "must_change", lambda name: False)
     monkeypatch.setattr(a, "CUSTOMERS", {"t": 0, "rows": [], "names": {}})
@@ -256,6 +257,15 @@ def spp_stub(monkeypatch, cust, resellers, subs=None):
             return R(cust if page == 0 else [])
         if p == "/resellers":
             return R(resellers if page == 0 else [])
+        if p == "/pricelist/pl1":
+            return R(pricelist)
+        if p.endswith("/usage"):
+            assert p == "/customers/7/servicesubscriptions/sub-1/usage"
+            if usage is None:
+                r = R(None)
+                r.ok, r.status_code = False, 500
+                return r
+            return R(list(usage) if isinstance(usage, tuple) else usage)
         assert p == "/customers/7/servicesubscriptions"
         return R(subs)
     monkeypatch.setattr(a.spp, "call", call)
@@ -293,6 +303,53 @@ def test_customer_names_and_customers_page(monkeypatch):
     assert "·" not in part and "→" not in part and "Start date:" not in part and "End date:" not in part  # no dates in this stub
     assert "ENTERPRISE_CLM_STD" not in part and "ONE_YEAR" not in part  # labels, not raw enums
     assert "OV SSL" in part and "Empty family" not in part and "No inventory" not in part  # inventory read from the tree
+    assert "This term" not in part and "Next term" not in part and "Capacity value" in part and "n/a" in part  # no usage rows
+
+
+def inventory_part(monkeypatch, usage=(), price_of=None, prices_down=False):
+    """The subscriptions part for an OV SSL (5 owned) and a DV SSL (3 owned) inventory, priced from list pl1; split in table rows."""
+    cust = [{"id": 7, "name": "Acme Oy", "partner_account": {"id": "r1"}, "services": []}]
+    subs = [{"id": "sub-1", "state": "ACTIVE", "items_as_list": [
+        {"product": "PUB_SSL_OV_SDC", "friendly_name": "OV SSL", "current_total": 5, "future_total": 9},
+        {"product": "PUB_SSL_DV_SDC", "friendly_name": "DV SSL", "current_total": 3}]}]
+    pl = {"name": "Base", "currency": "EUR", "term_items": [{"term": "ONE_YEAR", "items_as_list": [
+        {"product": p, "price": v} for p, v in (price_of or {"PUB_SSL_OV_SDC": "10.00", "PUB_SSL_DV_SDC": "4"}).items()]}]}
+    c = spp_stub(monkeypatch, cust, [{"id": "r1", "name": "Elisa Oyj"}], subs, usage, pl)
+    monkeypatch.setattr(a, "SETTINGS", {"pricing": {"own_account": "Mintly Oy", "base": "pl1", "reseller": "pl1", "special": []}})
+    if prices_down:
+        monkeypatch.setattr(a, "load_prices", lambda cfg: (_ for _ in ()).throw(a.requests.ConnectionError("down")))
+    r = c.get("/customers/7/subscriptions")
+    assert r.status_code == 200
+    part = r.get_data(as_text=True)
+    return [re.sub(r"<[^>]+>", "|", row) for row in part.split("<tr>")[1:]], part
+
+
+FLAT_USAGE = [{"product": "PUB_SSL_OV_SDC", "used": 7}, {"product": "PUB_SSL_DV_SDC", "used": "2"}]
+
+
+def test_customer_inventory_capacity_used_overage_values(monkeypatch):
+    rows, part = inventory_part(monkeypatch, FLAT_USAGE)
+    cell = lambda row: [x for x in row.split("|") if x.strip()]
+    assert cell(rows[0])[:3] == ["Product", "Capacity", "Used"] and "Capacity value (EUR)" in rows[0]
+    assert cell(rows[1]) == ["OV SSL", "PUB_SSL_OV_SDC", "5", "7", "2", "50,00", "20,00"]
+    assert cell(rows[2]) == ["DV SSL", "PUB_SSL_DV_SDC", "3", "2", "12,00"]  # used under capacity: no overage, no overage value
+    assert cell(rows[3]) == ["Total", "62,00", "20,00"]
+    assert "This term" not in part and "Next term" not in part and "Usage could not" not in part and "no price" not in part
+    tree = {"items": {"children": [{"friendly_name": "Public", "children": [
+        {"product": "PUB_SSL_OV_SDC", "used": 7}, {"product": "PUB_SSL_DV_SDC", "used": 2}]}]}}
+    for body in ({"items_as_list": FLAT_USAGE}, {"content": FLAT_USAGE}, tree):  # same figures from every shape
+        assert inventory_part(monkeypatch, body)[0] == rows
+
+
+def test_customer_inventory_without_usage_or_price(monkeypatch):
+    cell = lambda row: [x for x in row.split("|") if x.strip()]
+    rows, part = inventory_part(monkeypatch, None)  # usage call answers 500
+    assert cell(rows[1]) == ["OV SSL", "PUB_SSL_OV_SDC", "5", "n/a", "50,00"] and "Usage could not be read from SPP" in part
+    rows, part = inventory_part(monkeypatch, FLAT_USAGE, {"PUB_SSL_OV_SDC": "10.00"})  # DV SSL has no price
+    assert cell(rows[2]) == ["DV SSL", "PUB_SSL_DV_SDC", "3", "2"] and cell(rows[3])[:3] == ["Total", "50,00", "20,00"]
+    assert "Some products have no price" in part and "Usage could not" not in part
+    rows, part = inventory_part(monkeypatch, FLAT_USAGE, prices_down=True)  # price lists cannot be read: capacity and used still show
+    assert cell(rows[1]) == ["OV SSL", "PUB_SSL_OV_SDC", "5", "7", "2"] and "Some products have no price" in part
 
 
 def test_scm_url_filter(monkeypatch):
