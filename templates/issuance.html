@@ -15,8 +15,7 @@
 
 {% if not rep %}
 <div class="card">
-  <h1>Issuance report</h1>
-  <p class="muted">Upload the issuance export from Sectigo (.xlsx). The report prices every certificate with the
+  <p class="muted" style="margin-top:0">Upload the issuance export from Sectigo (.xlsx). The report prices every certificate with the
   SPP price lists chosen under <a href="{{ url_for('settings') }}">Settings → Issuance report pricing</a> ({{ 'ONE_YEAR' }} prices).</p>
   {% if msg %}<div class="note" role="status">{{ msg }}</div>{% endif %}
   {% if error %}<div class="note err">{{ error }}</div>{% endif %}
@@ -31,7 +30,7 @@
 {% else %}
 <div class="card">
   <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
-    <div><h1 style="margin-bottom:4px">Issuance report</h1><p class="muted" style="margin:0">{{ rep.name }} · {{ rep.rows|length }} rows
+    <div><p class="muted" style="margin:0">{{ rep.name }} · {{ rep.rows|length }} rows
       · uploaded {{ rep.uploaded[:16]|replace('T', ' ') }} UTC by {{ rep.by }} · prices as of the upload</p></div>
     <span style="display:flex;gap:6px;flex-wrap:wrap">
       <a class="btn dark" href="{{ url_for('issuance_download', **a) }}">Download Excel</a>

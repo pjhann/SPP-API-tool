@@ -30,7 +30,6 @@
 @media (max-width:820px){.ctools label,.ctools input,.cfilters label,.cfilters select{max-width:100%}.crow summary,.chead{grid-template-columns:1fr auto}.crow summary .hide-sm,.chead .hide-sm{display:none}}
 </style>
 <div class="card">
-<h1>Customers</h1>
 {% set f = request.args %}{% set keep = {'q': f.get('q') or None, 'reseller': sel or None, 'active': f.get('active') or None, 'enforcement': f.get('enforcement') or None, 'sort': f.get('sort') or None} %}
 <form method="get">
 <div class="ctools">

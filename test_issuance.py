@@ -218,6 +218,7 @@ def test_issuance_routes(monkeypatch, tmp_path):
     r = c.post("/issuance", data={"csrf": "t", "file": (up, "issued.xlsx")})
     assert r.status_code == 302
     page = c.get(r.location).get_data(as_text=True)
+    assert page.count("<h1") == 1                                             # page name only in the top card
     assert "Acme" in page and "Bee" in page and "Old" not in page              # default filter: Issued
     assert "278,00" in page                                                     # 165 + 113; WC disabled -> unpriced
     assert "No price list is chosen for &#39;Jälleenmyyjä&#39;" in page and "modifier rate of 5" in page
@@ -253,7 +254,8 @@ def test_issuance_routes(monkeypatch, tmp_path):
     page = c.get("/dashboard?ic=Bee").get_data(as_text=True)
     assert "1 in the last 12 months" in page and "Jun 2026 1" in page and "May 2026 0" in page
     assert c.post("/issuance/purge", data={"csrf": "t"}).status_code == 302
-    assert "Issuance data deleted" in c.get("/issuance?msg=Issuance+data+deleted.").get_data(as_text=True)
+    page = c.get("/issuance?msg=Issuance+data+deleted.").get_data(as_text=True)
+    assert "Issuance data deleted" in page and page.count("<h1") == 1
     assert "No issuance data yet" in c.get("/dashboard").get_data(as_text=True) and c.get("/issuance/download").status_code == 404
     with c.session_transaction() as s:
         s["user"] = "u"
