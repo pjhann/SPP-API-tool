@@ -1159,20 +1159,28 @@ def add_prices(jobs):
                 j["price_error"] = f"SPP answered {r.status_code}: {r.text[:200]}"
                 continue
             d = r.json()
-            price, items = {}, {}  # items: product -> [this period, next term]
-            for i, (k, f) in enumerate((("now", "current_period"), ("next", "future_period"))):
-                p = d.get(f) if isinstance(d, dict) and isinstance(d.get(f), dict) else {}
-                price[k] = cost(p.get("amount"), p.get("currency"))
-                for leaf in leaves(p["items"] if isinstance(p.get("items"), dict) else None):
-                    if c := cost(leaf.get("amount"), p.get("currency")):  # lines have no currency of their own
-                        items.setdefault(leaf.get("product"), ["", ""])[i] = c
-            if not (price["now"] or price["next"] or items):  # never the silent "-" / "-"
+            pv = d.get("preview") if isinstance(d, dict) else None
+            cards, head, items = [], [], {}  # cards: (label, amount, invoice date); items: product -> one cell per head
+            if isinstance(pv, dict):  # the live shape; wins over periods so a price is never shown twice
+                cards, head = [("Price now", cost(pv.get("amount"), pv.get("currency")), pv.get("date"))], ["Quantity", "Price now"]
+                for leaf in leaves(pv["items"] if isinstance(pv.get("items"), dict) else None):
+                    if c := cost(leaf.get("amount"), pv.get("currency")):  # lines have no currency of their own
+                        items[leaf.get("product")] = [leaf.get("quantity"), c]
+            elif isinstance(d, dict):  # documented, unverified: only the periods SPP returned
+                ps = [(l, d[f]) for l, f in (("Cost this period", "current_period"), ("Cost per next term", "future_period"))
+                      if isinstance(d.get(f), dict)]
+                cards, head = [(l, cost(p.get("amount"), p.get("currency")), None) for l, p in ps], [l for l, _ in ps]
+                for i, (_, p) in enumerate(ps):
+                    for leaf in leaves(p["items"] if isinstance(p.get("items"), dict) else None):
+                        if c := cost(leaf.get("amount"), p.get("currency")):
+                            items.setdefault(leaf.get("product"), [""] * len(ps))[i] = c
+            if not (any(a for _, a, _ in cards) or items):  # never the silent "-"
                 app.logger.warning("Preview price unreadable, response keys: %s",
                                    sorted(d) if isinstance(d, dict) else type(d).__name__)
                 j["price_error"] = "SPP answered, but no price could be read."
                 j["price_raw"] = r.text[:1500]  # shown on the page so the real shape can be read
                 continue
-            j["price"] = {**price, "lines": items}
+            j["price"] = {"cards": cards, "head": head, "lines": items}
         except (requests.RequestException, ValueError) as e:  # never block the preview on the price
             j["price_error"] = f"Could not get the price: {e}"
 

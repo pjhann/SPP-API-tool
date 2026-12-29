@@ -58,10 +58,9 @@ button:disabled{opacity:.4;cursor:not-allowed}[hidden]{display:none!important}
       <tr><td>{{ inf[0] }}</td><td>{{ inf[1] }}<small class="muted" style="display:block">{{ it.product }}</small></td><td class="num"><b>{{ it.current_total }}</b></td>{% if j.renews %}<td class="num">{{ j.held.get(it.product, 0) }}</td><td class="num"><b>{{ it.future_total }}</b></td>{% else %}<td class="num muted">–</td><td class="num"><b>0</b></td>{% endif %}</tr>{% endfor %}
       </table></div>
       {% if j.price %}<div class="price">
-        <div><span class="muted">Cost this period</span><b>{{ j.price.now or '-' }}</b></div>
-        <div><span class="muted">Cost per next term</span><b>{{ j.price.next or '-' }}</b></div></div>
-      {% if j.price.lines %}<div class="tbl"><table><tr><th>Product</th><th class="num">Cost this period</th><th class="num">Cost per next term</th></tr>
-      {% for p, c in j.price.lines.items() %}<tr><td>{{ info.get(p, ('', p))[1] }}</td><td class="num">{{ c[0] or '-' }}</td><td class="num">{{ c[1] or '-' }}</td></tr>{% endfor %}
+        {% for label, amount, date in j.price.cards %}<div><span class="muted">{{ label }}</span><b>{{ amount or '-' }}</b>{% if date %}<small class="muted">invoiced {{ date }}</small>{% endif %}</div>{% endfor %}</div>
+      {% if j.price.lines %}<div class="tbl"><table><tr><th>Product</th>{% for h in j.price.head %}<th class="num">{{ h }}</th>{% endfor %}</tr>
+      {% for p, c in j.price.lines.items() %}<tr><td>{{ info.get(p, ('', p))[1] }}</td>{% for v in c %}<td class="num">{{ '-' if v in (none, '') else v }}</td>{% endfor %}</tr>{% endfor %}
       </table></div>{% endif %}
       {% else %}<div class="note err" style="margin-top:12px">Price not available. {{ j.price_error }}
       {% if j.price_raw %}<details><summary style="cursor:pointer">Show SPP's answer</summary><pre style="margin-top:8px;overflow-wrap:anywhere">{{ j.price_raw }}</pre></details>{% endif %}</div>{% endif %}
