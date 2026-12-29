@@ -29,10 +29,12 @@ from Sectigo's Excel export, users with admin/user roles. See `README.md` for ru
 - Inventory orders always need `future_total`; with auto-renew off it must be `0`. With auto-renew on it is a
   total: held next term + bought. Each item (preview and order) also needs `total` = quantity bought: SPP answers
   400 "Total should be provided" without it, although the reference lists only `current_total`/`future_total`.
-- The price preview (`POST .../servicesubscriptions/{id}/preview`) is documented to return `current_period` / `future_period`,
-  each with a string `amount`, `currency` and an `items` tree of per-product lines with their own `amount`. Not yet
-  confirmed against the live response: if no amount is read, the page says so and shows SPP's raw body (first 1500
-  characters, escaped) under "Show SPP's answer", and the log lists the top-level keys.
+- The price preview (`POST .../servicesubscriptions/{id}/preview`) answers (verified live) with a top-level `preview`
+  {`date` (invoice date), string `amount`, `currency`, `items` tree whose PRODUCT leaves carry `amount`, `msrp_amount`
+  and a fractional `quantity`} plus `term`; the amount is prorated for the rest of the term. The documented
+  `current_period` / `future_period` shape is still read but unverified (it may appear with auto-renew on). If no amount
+  is read, the page says so and shows SPP's raw body (first 1500 characters, escaped) under "Show SPP's answer", and the
+  log lists the top-level keys.
 - The customer list only has a subscription summary; inventory needs `GET /customers/{id}/servicesubscriptions`.
 - A created object's id is the last segment of the `Location` header.
 - Usage comes partner-wide from `GET /usages` (paged, one row per customer and service: `customer.id`, `service.id`, product

@@ -162,10 +162,29 @@ def test_inventory_preview_shows_price(monkeypatch):
     resp["POST"] = R({"current_period": {"amount": 0, "currency": "EUR"}})  # zero is a price
     page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
     assert "<b>0 EUR</b>" in page and "no price could be read" not in page and "Show SPP" not in page
+    assert "Cost per next term" not in page  # a period SPP did not return gets no card
     for amount, shown in ((12.5, "12.5 EUR"), ("12,50", "12,50 EUR")):  # amounts show as SPP gives them
         resp["POST"] = R({"current_period": {"amount": amount, "currency": "EUR"}})
         page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
         assert f"<b>{shown}</b>" in page and "no price could be read" not in page
+    live = ('{"preview":{"date":"2026-12-31","amount":"56.11","items":{"children":[{"friendly_name":"Public Certificates",'
+            '"level":"FAMILY","children":[{"friendly_name":"SSL Certificates","level":"TYPE","children":[{"friendly_name":"OV",'
+            '"level":"CATEGORY","children":[{"product":"PUB_SSL_OV_SDC","friendly_name":"OV Single Domain Certificate",'
+            '"family":"Public Certificates","category":"OV","type":"SSL Certificates","start_date":"2026-12-29",'
+            '"end_date":"2027-11-23","order_date":"2026-12-29","amount":"56.11","msrp_amount":"250","quantity":"0.9041096",'
+            '"customer":{"id":"<customer id>","name":"<customer name>"},"level":"PRODUCT"}]}]}]}]},"currency":"USD"},'
+            '"term":"ONE_YEAR"}')  # SPP's live answer (issue #109), ids and names replaced
+    resp["POST"] = R(json.loads(live), live)
+    page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
+    assert "<span class=\"muted\">Price now</span><b>56.11 USD</b><small class=\"muted\">invoiced 2026-12-31</small>" in page
+    assert "<td>OV single domain</td><td class=\"num\">0.9041096</td><td class=\"num\">56.11 USD</td>" in page
+    assert "Cost per next term" not in page and "no price could be read" not in page and "Show SPP" not in page
+    assert "Confirm and submit" in page
+    for body in ('{"preview": "x"}', '{"preview": {}}'):  # a preview we cannot read
+        resp["POST"] = R(json.loads(body), body)
+        page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
+        assert "SPP answered, but no price could be read" in page and "Show SPP's answer" in page
+        assert body.replace('"', "&#34;") in page
 
     class Down(R):
         ok, status_code = False, 500
