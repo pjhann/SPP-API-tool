@@ -124,7 +124,10 @@ def test_inventory_preview_shows_price(monkeypatch):
             if not self.ok:
                 raise a.requests.HTTPError(self.status_code)
         def json(self): return self.body
-    price = R({"current_period": {"amount": "120.50", "currency": "EUR"}, "future_period": {"amount": "300.00", "currency": "EUR"}})
+    line = lambda amount: {"children": [{"product": "PUB_SSL", "level": "FAMILY", "children": [
+        {"product": "PUB_SSL_OV_WC", "level": "PRODUCT", "amount": amount, "children": []}]}]}
+    price = R({"current_period": {"amount": "120.50", "currency": "EUR", "items": line("45.25")},
+               "future_period": {"amount": "300.00", "currency": "EUR", "items": line("100.00")}})
     resp = {"SUB": R({"autorenew": True}), "GET": R(held), "POST": price}
     key = lambda m, p: "SUB" if m == "GET" and not p.endswith("/inventory") else m
     monkeypatch.setattr(a.spp, "call", lambda m, p, **kw: calls.append((m, p, kw.get("json"))) or resp[key(m, p)])
@@ -141,8 +144,16 @@ def test_inventory_preview_shows_price(monkeypatch):
                                             ("POST", "/customers/7/servicesubscriptions/9/preview")]  # no order placed
     assert calls[2][2]["items_as_list"] == sent
     assert "OV wildcard" in page and "120.50 EUR" in page and "300.00 EUR" in page and "Confirm and submit" in page
+    assert "<td>OV wildcard</td><td class=\"num\">45.25 EUR</td><td class=\"num\">100.00 EUR</td>" in page  # per-item costs
     token = page.split('name="token" value="')[1].split('"')[0]
     assert a.STORE[token]["jobs"][0]["json"]["items_as_list"] == sent  # the confirmed order sends the same totals
+
+    resp["POST"] = R({"foo": 1})  # an OK answer we cannot read: say so, never show the body
+    page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
+    assert "SPP answered, but no price could be read" in page and "Confirm and submit" in page and "foo" not in page
+    resp["POST"] = R({"current_period": {"amount": 0, "currency": "EUR"}})  # zero is a price
+    page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
+    assert "<b>0 EUR</b>" in page and "no price could be read" not in page
 
     class Down(R):
         ok, status_code, text = False, 500, "boom"
