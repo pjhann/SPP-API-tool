@@ -64,7 +64,7 @@
 {% endfor %}
 {% else %}<p class="muted">No customers on this page.</p>{% endif %}
 <p>{% if p.page > 0 %}<a class="btn" href="{{ url_for('customers', page=p.page-1, size=p.size, **keep) }}">&larr; Prev</a>{% endif %}
-<span class="muted">Page {{ p.page }}</span>
+<span class="muted">{{ p.page + 1 }}/{{ pages }}</span>
 {% if has_next %}<a class="btn" href="{{ url_for('customers', page=p.page+1, size=p.size, **keep) }}">Next &rarr;</a>{% endif %}</p>
 </div>
 <script>
