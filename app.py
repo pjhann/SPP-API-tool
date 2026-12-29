@@ -645,8 +645,10 @@ def in_range(d, lo, hi):
 def report_filters(rows, a):
     st, rs, cu = (a.get(k, d) for k, d in (("status", "Issued"), ("reseller", ""), ("customer", "")))
     lo, hi = iso_day(a.get("from", "")), iso_day(a.get("to", ""))
+    q = a.get("q", "").strip().lower()
     return [r for r in rows if (not st or str(r.get("status") or "") == st) and in_range(r.get("issued"), lo, hi)
-            and (not rs or str(r.get("reseller_name") or "") == rs) and (not cu or str(r.get("customer_name") or "") == cu)]
+            and (not rs or str(r.get("reseller_name") or "") == rs) and (not cu or str(r.get("customer_name") or "") == cu)
+            and (not q or q in str(r.get("customer_name") or "").lower())]
 
 
 ISSUANCE = {"mtime": None, "data": None}  # the saved upload, cached until the file changes

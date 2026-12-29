@@ -52,6 +52,7 @@
     <label>Issued to<input type="text" name="to" placeholder="DD/MM/YYYY" value="{{ a.get('to', '') | dmy }}"></label>
     <label>Reseller<select name="reseller" style="max-width:260px"><option value="">All</option>
       {% for r in opts.reseller %}<option {{ 'selected' if r == a.reseller }}>{{ r }}</option>{% endfor %}</select></label>
+    <label>Customer name<input name="q" value="{{ a.get('q', '') }}" placeholder="Part of a customer name"></label>
     <div class="seg" role="radiogroup" aria-label="Pricing basis">
       <input type="radio" id="b1" name="basis" value="profile" {{ 'checked' if basis == 'profile' }}><label for="b1">Based on profile</label>
       <input type="radio" id="b2" name="basis" value="sans" {{ 'checked' if basis == 'sans' }}><label for="b2">Based on SANs</label>
