@@ -517,19 +517,23 @@ def customer_subscriptions(cid):
             prices = table.get(group.lower(), {})
         except (requests.RequestException, ValueError) as e:
             app.logger.warning("customer %s prices failed: %s", cid, e)
+    held = {}  # product: number of this customer's subscriptions holding it
+    for s in subs:
+        for p in {i.get("product") for i in s["inventory"]}:
+            held[p] = held.get(p, 0) + 1
     for s in subs:
         if s["inventory"]:
-            sid = str(s.get("id"))
-            s["totals"] = t = inventory_values(s["inventory"], None if used is None else used.get(sid, {}), prices)
+            s["totals"] = t = inventory_values(s["inventory"], used, prices)
+            t["shared_usage"] = any(i["used"] is not None and held[i.get("product")] > 1 for i in s["inventory"])
             if t["no_usage"]:  # say why Used is n/a
                 if used is None:
                     t["usage_note"] = f"Usage could not be read from SPP ({reason})."
                 elif not used:
                     t["usage_note"] = f"No usage row in SPP for customer {cid}."
-                elif sid not in used:
-                    t["usage_note"] = f"SPP usage rows for customer {cid} carry service ids {', '.join(sorted(used))}; none is subscription {sid}."
+                elif not any(i.get("product") in used for i in s["inventory"]):
+                    t["usage_note"] = f"SPP usage for customer {cid} has no figures for the products of this subscription."
                 else:
-                    t["usage_note"] = (f"SPP usage row for subscription {sid} has no figures for "
+                    t["usage_note"] = (f"SPP usage for customer {cid} has no figures for "
                                        f"{', '.join(str(i.get('product')) for i in s['inventory'] if i['used'] is None)}.")
     return render_template("customer_subs.html", subs=subs, cid=cid, cur=cur)
 
@@ -538,8 +542,9 @@ USAGE_PATH = "/usages"
 
 
 def customer_usage(cid):
-    """({service id: {product code: {used, capacity, overage}}} of one customer from SPP's partner usage list, None),
-    or (None, short reason) when it cannot be read. Figures sit on the level PRODUCT nodes of each row's items tree."""
+    """({product code: {used, capacity, overage}} of one customer from SPP's partner usage list, None),
+    or (None, short reason) when it cannot be read. Figures sit on the level PRODUCT nodes of each row's items tree;
+    rows are per customer service, so all of the customer's rows are merged, a product's numeric figures summed."""
     def products(nodes):
         for x in nodes or []:
             if x.get("level") == "PRODUCT":
@@ -551,9 +556,11 @@ def customer_usage(cid):
             if not isinstance(row, dict) or not all(isinstance(row.get(k), dict) for k in ("customer", "service", "items")):
                 continue  # one malformed row must not hide the others
             if str(row["customer"].get("id")) == cid:
-                out.setdefault(str(row["service"].get("id")), {}).update(
-                    {x.get("product"): {k: num(x.get(k)) for k in ("used", "capacity", "overage")}
-                     for x in products(row["items"].get("children"))})
+                for x in products(row["items"].get("children")):
+                    f = out.setdefault(x.get("product"), dict.fromkeys(("used", "capacity", "overage")))
+                    for k, v in ((k, num(x.get(k))) for k in f):
+                        if v is not None:
+                            f[k] = v if f[k] is None else f[k] + v
         return out, None
     except (requests.RequestException, ValueError, AttributeError, TypeError) as e:  # reason: never the message (URL, body)
         resp = getattr(e, "response", None)
