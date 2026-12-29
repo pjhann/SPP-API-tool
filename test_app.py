@@ -589,6 +589,7 @@ def test_customers_page_shows_filtered_count(monkeypatch):
     assert span("2/2 · 3 customers") in c.get("/customers?reseller=Elisa+Oyj&size=2&page=1").get_data(as_text=True)
     assert span("1/1 · 1 customer") in c.get("/customers?reseller=Mintly+Oy").get_data(as_text=True)
     assert span("1/1 · 0 customers") in c.get("/customers?q=zzz-no-match").get_data(as_text=True)
+    assert c.get("/customers").get_data(as_text=True).count("<h1") == 1  # page name only in the top card
 
 
 def test_customers_page_survives_spp_failures_and_odd_paging(monkeypatch):
