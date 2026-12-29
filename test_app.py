@@ -152,7 +152,7 @@ def test_inventory_preview_shows_price(monkeypatch):
     resp["POST"] = R({"foo": 1}, '{"foo": 1}')  # an OK answer we cannot read: say so and show the body
     page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
     assert "SPP answered, but no price could be read" in page and "Confirm and submit" in page
-    assert "Show SPP's answer</summary><pre style=\"margin-top:8px\">{&#34;foo&#34;: 1}</pre></details>" in page
+    assert "Show SPP's answer</summary><pre style=\"margin-top:8px;overflow-wrap:anywhere\">{&#34;foo&#34;: 1}</pre></details>" in page
     resp["POST"] = R({}, "x" * 2000)  # cut to the first 1500 characters
     page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
     assert "x" * 1500 in page and "x" * 1501 not in page
