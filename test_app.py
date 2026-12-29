@@ -335,6 +335,44 @@ def test_dates_from_excel_csv():
     assert not errs and len(jobs) == 1 and jobs[0]["json"]["start_date"] == z  # same day in two formats: one order
 
 
+def test_form_start_date_is_dd_mm_yyyy(monkeypatch):
+    class R:
+        ok, status_code, text = True, 200, ""
+        def __init__(self, body): self.body = body
+        def raise_for_status(self): pass
+        def json(self): return self.body
+    sent = []  # auto-renew off: no inventory read, the preview POST gets the order body
+    monkeypatch.setattr(a.spp, "call", lambda m, p, **kw: sent.append(kw.get("json")) or R({"autorenew": False} if m == "GET" else {}))
+    c = a.app.test_client()
+    with c.session_transaction() as s:
+        s["user"], s["csrf"] = "u", "t"
+        s["login_at"] = int(time.time())
+    for kind in ("subscriptions", "inventory"):
+        page = c.get(f"/bulk/{kind}").get_data(as_text=True)
+        assert 'name="start_date" placeholder="DD/MM/YYYY"' in page and 'type="date"' not in page
+    z, bad = "2026-06-05T00:00:00Z", "bad start_date 31/02/2026, use e.g. 25/11/2026"
+    page = c.post("/bulk/subscriptions/preview", data={"csrf": "t", "customer_id": ["7", "8", "9"],
+                  "start_date": ["05/06/2026", "31/02/2026", ""]}, follow_redirects=True).get_data(as_text=True)
+    jobs = a.STORE[page.split('name="token" value="')[1].split('"')[0]]["jobs"]
+    assert len(jobs) == 2 and jobs[0]["json"]["start_date"] == z and "start_date" not in jobs[1]["json"]  # 5 June, not May 6
+    assert "<td>05/06/2026</td>" in page and "<td>now</td>" in page and f"Subscription 2: {bad}" in page
+    inv = {"csrf": "t", "customer_id": "7", "subscription_id": "9", "qty_PRIV_SSL_WC": "2"}
+    page = c.post("/bulk/inventory/preview", data={**inv, "start_date": "05/06/2026"}, follow_redirects=True).get_data(as_text=True)
+    token = page.split('name="token" value="')[1].split('"')[0]
+    assert a.STORE[token]["jobs"][0]["json"]["start_date"] == sent[-1]["start_date"] == z and "Start 05/06/2026" in page
+    page = c.post("/bulk/inventory/preview", data={**inv, "start_date": ""}, follow_redirects=True).get_data(as_text=True)
+    assert "start_date" not in sent[-1] and "Start now" in page
+    page = c.post("/bulk/inventory/preview", data={**inv, "start_date": "31/02/2026"}, follow_redirects=True).get_data(as_text=True)
+    assert bad in page and "Confirm and submit" not in page
+
+
+def test_customer_subscription_dates_dd_mm_yyyy(monkeypatch):
+    subs = [{"id": "sub-1", "start_date": "2026-01-08T10:00:00Z", "end_date": "2027-01-07T23:59:59Z"}]
+    c = spp_stub(monkeypatch, [{"id": 7, "name": "Acme Oy", "services": []}], [], subs)
+    part = c.get("/customers/7/subscriptions").get_data(as_text=True)
+    assert "Start date: 08/01/2026" in part and "End date: 07/01/2027" in part
+
+
 def test_orders_are_logged_with_customer_name(monkeypatch, tmp_path):
     monkeypatch.setattr(a, "SETTINGS_FILE", str(tmp_path / "settings.json"))
     monkeypatch.setattr(a, "customer_names", lambda: {"7": "Acme Oy"})

@@ -1271,8 +1271,15 @@ def bulk_preview(kind):
             return render_template("bulk.html", kind=kind, error="Enter a quantity for at least one product.")
     if len(rows) > MAX_ROWS:
         return render_template("bulk.html", kind=kind, error=f"Max {MAX_ROWS} rows per upload, got {len(rows)}.")
+    is_form = not (f and f.filename)
+    if is_form:  # the form takes dd/mm/yyyy; CSVs keep dt()'s formats, where 05/06/2026 is US
+        for r in rows:
+            if d := iso_day(r["start_date"]):
+                r["start_date"] = d.isoformat()
     jobs, errs, *rest = KINDS[kind](rows)  # parse_inv also returns rows skipped for quantity 0
     skipped = rest[0] if rest else []
+    if is_form:
+        errs = [(n, m.replace("e.g. 2026-11-25", "e.g. 25/11/2026")) for n, m in errs]
     if kind == "subscriptions" and not (f and f.filename):  # parsers count CSV lines (header = 1); the form counts entries
         errs = [(f"Subscription {n - 1}", m) for n, m in errs]
         for j in jobs:
