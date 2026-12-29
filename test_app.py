@@ -119,7 +119,7 @@ def test_inventory_preview_shows_price(monkeypatch):
 
     class R:
         ok, status_code, text = True, 200, ""
-        def __init__(self, body): self.body = body
+        def __init__(self, body, text=""): self.body, self.text = body, text
         def raise_for_status(self):
             if not self.ok:
                 raise a.requests.HTTPError(self.status_code)
@@ -148,20 +148,32 @@ def test_inventory_preview_shows_price(monkeypatch):
     token = page.split('name="token" value="')[1].split('"')[0]
     assert a.STORE[token]["jobs"][0]["json"]["items_as_list"] == sent  # the confirmed order sends the same totals
 
-    resp["POST"] = R({"foo": 1})  # an OK answer we cannot read: say so, never show the body
+    assert "Show SPP" not in page
+    resp["POST"] = R({"foo": 1}, '{"foo": 1}')  # an OK answer we cannot read: say so and show the body
     page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
-    assert "SPP answered, but no price could be read" in page and "Confirm and submit" in page and "foo" not in page
+    assert "SPP answered, but no price could be read" in page and "Confirm and submit" in page
+    assert "Show SPP's answer</summary><pre style=\"margin-top:8px;overflow-wrap:anywhere\">{&#34;foo&#34;: 1}</pre></details>" in page
+    resp["POST"] = R({}, "x" * 2000)  # cut to the first 1500 characters
+    page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
+    assert "x" * 1500 in page and "x" * 1501 not in page
+    resp["POST"] = R({}, "<script>alert(1)</script>")  # escaped, never run
+    page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page and "<script>alert(1)</script>" not in page
     resp["POST"] = R({"current_period": {"amount": 0, "currency": "EUR"}})  # zero is a price
     page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
-    assert "<b>0 EUR</b>" in page and "no price could be read" not in page
+    assert "<b>0 EUR</b>" in page and "no price could be read" not in page and "Show SPP" not in page
+    for amount, shown in ((12.5, "12.5 EUR"), ("12,50", "12,50 EUR")):  # amounts show as SPP gives them
+        resp["POST"] = R({"current_period": {"amount": amount, "currency": "EUR"}})
+        page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
+        assert f"<b>{shown}</b>" in page and "no price could be read" not in page
 
     class Down(R):
-        ok, status_code, text = False, 500, "boom"
+        ok, status_code = False, 500
         def raise_for_status(self): raise a.requests.HTTPError("500 boom")
-    resp["POST"] = Down({})
+    resp["POST"] = Down({}, "boom")
     page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
-    assert "Price not available" in page and "Confirm and submit" in page  # failed price still previews
-    resp["GET"] = Down({})
+    assert "Price not available" in page and "Confirm and submit" in page and "Show SPP" not in page  # failed price still previews
+    resp["GET"] = Down({}, "boom")
     page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
     assert "could not be read" in page and "Confirm and submit" not in page  # never guess the total
     resp["SUB"], calls[:] = R({"autorenew": False}), []  # no auto-renew: SPP wants future_total, and it must be 0

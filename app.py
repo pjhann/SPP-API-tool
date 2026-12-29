@@ -1170,6 +1170,7 @@ def add_prices(jobs):
                 app.logger.warning("Preview price unreadable, response keys: %s",
                                    sorted(d) if isinstance(d, dict) else type(d).__name__)
                 j["price_error"] = "SPP answered, but no price could be read."
+                j["price_raw"] = r.text[:1500]  # shown on the page so the real shape can be read
                 continue
             j["price"] = {**price, "lines": items}
         except (requests.RequestException, ValueError) as e:  # never block the preview on the price

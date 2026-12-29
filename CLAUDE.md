@@ -31,7 +31,8 @@ from Sectigo's Excel export, users with admin/user roles. See `README.md` for ru
   400 "Total should be provided" without it, although the reference lists only `current_total`/`future_total`.
 - The price preview (`POST .../servicesubscriptions/{id}/preview`) is documented to return `current_period` / `future_period`,
   each with a string `amount`, `currency` and an `items` tree of per-product lines with their own `amount`. Not yet
-  confirmed against the live response: if no amount is read, the page says so and the log lists the top-level keys.
+  confirmed against the live response: if no amount is read, the page says so and shows SPP's raw body (first 1500
+  characters, escaped) under "Show SPP's answer", and the log lists the top-level keys.
 - The customer list only has a subscription summary; inventory needs `GET /customers/{id}/servicesubscriptions`.
 - A created object's id is the last segment of the `Location` header.
 - Usage comes partner-wide from `GET /usages` (paged, one row per customer and service: `customer.id`, `service.id`, product
