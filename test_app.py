@@ -120,7 +120,9 @@ def test_inventory_preview_shows_price(monkeypatch):
     class R:
         ok, status_code, text = True, 200, ""
         def __init__(self, body): self.body = body
-        def raise_for_status(self): pass
+        def raise_for_status(self):
+            if not self.ok:
+                raise a.requests.HTTPError(self.status_code)
         def json(self): return self.body
     price = R({"current_period": {"amount": "120.50", "currency": "EUR"}, "future_period": {"amount": "300.00", "currency": "EUR"}})
     resp = {"SUB": R({"autorenew": True}), "GET": R(held), "POST": price}
@@ -240,7 +242,8 @@ def test_orders_are_logged_with_customer_name(monkeypatch, tmp_path):
 
 
 def spp_stub(monkeypatch, cust, resellers, subs=None, usage=(), pricelist=None):
-    """Real customer/reseller lookups on top of a fake SPP; caches emptied. usage: the usage list body, or None for a 500."""
+    """Real customer/reseller lookups on top of a fake SPP; caches emptied.
+    usage: the usage list's page 0 body, a list of page bodies, or None for a 500."""
     monkeypatch.undo()  # drop the autouse stubs
     monkeypatch.setattr(a, "must_change", lambda name: False)
     monkeypatch.setattr(a, "CUSTOMERS", {"t": 0, "rows": [], "names": {}})
@@ -249,7 +252,9 @@ def spp_stub(monkeypatch, cust, resellers, subs=None, usage=(), pricelist=None):
     class R:
         ok, status_code, text = True, 200, ""
         def __init__(self, body): self.body = body
-        def raise_for_status(self): pass
+        def raise_for_status(self):
+            if not self.ok:
+                raise a.requests.HTTPError(self.status_code)
         def json(self): return self.body
     def call(m, p, params=None, **kw):
         page = (params or {}).get("page", 0)
@@ -264,7 +269,8 @@ def spp_stub(monkeypatch, cust, resellers, subs=None, usage=(), pricelist=None):
                 r = R(None)
                 r.ok, r.status_code = False, 500
                 return r
-            return R(list(usage) if isinstance(usage, tuple) else usage)
+            pages = usage if usage and isinstance(usage[0], list) else [list(usage)]
+            return R(pages[page] if page < len(pages) else [])
         assert p == "/customers/7/servicesubscriptions"
         return R(subs)
     monkeypatch.setattr(a.spp, "call", call)
@@ -323,33 +329,54 @@ def inventory_part(monkeypatch, usage=(), price_of=None, prices_down=False):
     return [re.sub(r"<[^>]+>", "|", row) for row in part.split("<tr>")[1:]], part
 
 
-FLAT_USAGE = [{"customer_id": 7, "product": "PUB_SSL_OV_SDC", "used": 7}, {"customer_id": "7", "product": "PUB_SSL_DV_SDC", "used": "2"},
-              {"customer_id": 8, "product": "PUB_SSL_DV_SDC", "used": 99}]  # partner-wide list: other customers' rows are skipped
+def usage_row(customer, service, *products):
+    """A /usages row as the API doc shows it: product figures on PRODUCT nodes under FAMILY -> TYPE."""
+    return {"partner": {"id": "r1", "name": "Elisa Oyj"}, "customer": {"id": customer, "name": "x"},
+            "service": {"id": service, "name": "x"}, "modified": "2026-12-29T10:08:13.010Z",
+            "items": {"children": [{"product": "PUBLIC", "level": "FAMILY", "used": 99, "children": [
+                {"product": "SSL", "level": "TYPE", "used": 99,
+                 "children": [dict(level="PRODUCT", moved_to={"moved": 0}, **p) for p in products]}]}]}}
+
+
+OV = {"product": "PUB_SSL_OV_SDC", "used": 7, "capacity": 6, "overage": 1}
+DV = {"product": "PUB_SSL_DV_SDC", "used": "2", "capacity": 3, "overage": 0}
+USAGE = [usage_row(7, "sub-1", OV, DV),
+         usage_row(8, "sub-1", dict(OV, used=99, capacity=1, overage=98))]  # partner-wide list: other customers' rows are skipped
 
 
 def test_customer_inventory_capacity_used_overage_values(monkeypatch):
-    rows, part = inventory_part(monkeypatch, FLAT_USAGE)
+    rows, part = inventory_part(monkeypatch, USAGE)
     cell = lambda row: [x for x in row.split("|") if x.strip()]
     assert cell(rows[0])[:3] == ["Product", "Capacity", "Used"] and "Capacity value (EUR)" in rows[0]
-    assert cell(rows[1]) == ["OV SSL", "PUB_SSL_OV_SDC", "5", "7", "2", "50,00", "20,00"]
-    assert cell(rows[2]) == ["DV SSL", "PUB_SSL_DV_SDC", "3", "2", "12,00"]  # used under capacity: no overage, no overage value
-    assert cell(rows[3]) == ["Total", "62,00", "20,00"]
+    assert cell(rows[1]) == ["OV SSL", "PUB_SSL_OV_SDC", "6", "7", "1", "60,00", "10,00"]  # API capacity, not current_total 5
+    assert cell(rows[2]) == ["DV SSL", "PUB_SSL_DV_SDC", "3", "2", "12,00"]  # overage 0: blank, no overage value
+    assert cell(rows[3]) == ["Total", "72,00", "10,00"]
     assert "This term" not in part and "Next term" not in part and "Usage could not" not in part and "no price" not in part
-    tree = {"items": {"children": [{"friendly_name": "Public", "children": [
-        {"customer_id": 7, "product": "PUB_SSL_OV_SDC", "used": 7}, {"customer_id": 7, "product": "PUB_SSL_DV_SDC", "used": 2}]}]}}
-    for body in ({"items_as_list": FLAT_USAGE}, {"content": FLAT_USAGE}, tree):  # same figures from every shape
-        assert inventory_part(monkeypatch, body)[0] == rows
+    assert inventory_part(monkeypatch, [[usage_row(8, "sub-9", DV)], [USAGE[0]], []])[0] == rows  # figures on page 1 are read
+
+
+def test_customer_inventory_usage_per_subscription(monkeypatch):
+    cust = [{"id": 7, "name": "Acme Oy", "partner_account": {"id": "r1"}, "services": []}]
+    subs = [{"id": f"sub-{n}", "state": "ACTIVE", "items_as_list": [{"product": "PUB_SSL_OV_SDC", "current_total": 5}]} for n in (1, 2)]
+    c = spp_stub(monkeypatch, cust, [{"id": "r1", "name": "Elisa Oyj"}], subs,
+                 [usage_row("7", "sub-1", OV), usage_row("7", "sub-2", dict(OV, used=2, overage=0))])
+    part = c.get("/customers/7/subscriptions").get_data(as_text=True)
+    used = [re.findall(r"<td[^>]*>([^<]*)</td>", t)[1] for t in part.split("Subscription sub-")[1:]]
+    assert used == ["7", "2"]  # same product in two subscriptions: never summed to 9
 
 
 def test_customer_inventory_without_usage_or_price(monkeypatch):
     cell = lambda row: [x for x in row.split("|") if x.strip()]
     rows, part = inventory_part(monkeypatch, None)  # usage call answers 500
     assert cell(rows[1]) == ["OV SSL", "PUB_SSL_OV_SDC", "5", "n/a", "50,00"] and "Usage could not be read from SPP" in part
-    rows, part = inventory_part(monkeypatch, FLAT_USAGE, {"PUB_SSL_OV_SDC": "10.00"})  # DV SSL has no price
-    assert cell(rows[2]) == ["DV SSL", "PUB_SSL_DV_SDC", "3", "2"] and cell(rows[3])[:3] == ["Total", "50,00", "20,00"]
+    rows, part = inventory_part(monkeypatch, [usage_row(7, "sub-1", OV)])  # no usage node for DV SSL
+    assert cell(rows[1]) == ["OV SSL", "PUB_SSL_OV_SDC", "6", "7", "1", "60,00", "10,00"]
+    assert cell(rows[2]) == ["DV SSL", "PUB_SSL_DV_SDC", "3", "n/a", "12,00"] and "Usage could not be read from SPP" in part
+    rows, part = inventory_part(monkeypatch, USAGE, {"PUB_SSL_OV_SDC": "10.00"})  # DV SSL has no price
+    assert cell(rows[2]) == ["DV SSL", "PUB_SSL_DV_SDC", "3", "2"] and cell(rows[3])[:3] == ["Total", "60,00", "10,00"]
     assert "Some products have no price" in part and "Usage could not" not in part
-    rows, part = inventory_part(monkeypatch, FLAT_USAGE, prices_down=True)  # price lists cannot be read: capacity and used still show
-    assert cell(rows[1]) == ["OV SSL", "PUB_SSL_OV_SDC", "5", "7", "2"] and "Some products have no price" in part
+    rows, part = inventory_part(monkeypatch, USAGE, prices_down=True)  # price lists cannot be read: capacity and used still show
+    assert cell(rows[1]) == ["OV SSL", "PUB_SSL_OV_SDC", "6", "7", "1"] and "Some products have no price" in part
     assert cell(rows[3])[:2] == ["Total", "Some products have no price in the mapped price lists."]  # blank totals, not 0,00
 
 
@@ -788,7 +815,9 @@ def forecast_client(monkeypatch, tmp_path, pricing, fail=False, products=("A",))
     class R:
         ok, status_code, text = True, 200, ""
         def __init__(self, body): self.body = body
-        def raise_for_status(self): pass
+        def raise_for_status(self):
+            if not self.ok:
+                raise a.requests.HTTPError(self.status_code)
         def json(self): return self.body
     def call(m, p, params=None, **kw):
         calls.append(p)

@@ -500,29 +500,29 @@ def customer_subscriptions(cid):
             app.logger.warning("customer %s prices failed: %s", cid, e)
     for s in subs:
         if s["inventory"]:
-            s["totals"] = inventory_values(s["inventory"], used, prices)
+            s["totals"] = inventory_values(s["inventory"], None if used is None else used.get(str(s.get("id")), {}), prices)
     return render_template("customer_subs.html", subs=subs, cid=cid, cur=cur)
 
 
-# shortcut: the partner-level usage list's shape and these field names are not confirmed against a real SPP response,
-# only its first page is read, and a product's use is summed over the customer's subscriptions; fix once a sample is seen
-USAGE_PATH, USAGE_CUSTOMER, USAGE_PRODUCT, USAGE_USED = "/usages", "customer_id", "product", "used"
+USAGE_PATH = "/usages"
 
 
 def customer_usage(cid):
-    """{product code: used count} of one customer from SPP's partner usage list, or None when it cannot be read."""
+    """{service id: {product code: {used, capacity, overage}}} of one customer from SPP's partner usage list,
+    or None when it cannot be read. Figures sit on the level PRODUCT nodes of each row's items tree."""
+    def products(nodes):
+        for x in nodes or []:
+            if x.get("level") == "PRODUCT":
+                yield x
+            yield from products(x.get("children"))
     try:
-        r = spp.call("GET", USAGE_PATH)
-        if not r.ok:
-            return None
-        j = r.json()
-        rows = rows_of(j) if isinstance(j, list) or "content" in j else \
-            j.get("items_as_list") or [x for x in leaves(j.get("items")) if x.get(USAGE_PRODUCT)]
-        used = {}
-        for x in rows:
-            if str(x.get(USAGE_CUSTOMER)) == cid and num(x.get(USAGE_USED)) is not None:
-                used[x.get(USAGE_PRODUCT)] = used.get(x.get(USAGE_PRODUCT), 0) + num(x.get(USAGE_USED))
-        return used
+        out = {}
+        for row in all_pages(USAGE_PATH):
+            if str(row.get("customer").get("id")) == cid:
+                out.setdefault(str(row.get("service").get("id")), {}).update(
+                    {x.get("product"): {k: num(x.get(k)) for k in ("used", "capacity", "overage")}
+                     for x in products(row.get("items").get("children"))})
+        return out
     except (requests.RequestException, ValueError, AttributeError, TypeError):
         return None
 
@@ -894,15 +894,18 @@ def future_estimate(customers, subs, table, special, now):
 
 
 def inventory_values(items, used, prices):
-    """Set used, over (used above capacity), cap_value and over_value (x list price) on each inventory item.
-    used/prices: {product: number} or None when SPP could not give them. Returns the priced totals and what was missing."""
+    """Set cap, used, over and cap_value / over_value (x list price) on each inventory item, from SPP's usage figures.
+    used: {product: {used, capacity, overage}}, prices: {product: price}; either None when SPP could not give them.
+    Returns the priced totals and what was missing."""
     t = {"cap_value": None, "over_value": None, "no_usage": False, "no_price": False}  # None: nothing priced, shown blank
     for i in items:
-        cap, u, price = num(i.get("current_total")), (used or {}).get(i.get("product")), (prices or {}).get(i.get("product"))
-        over = u - (cap or 0) if u is not None and u > (cap or 0) else None
-        i.update(used=u, over=over, cap_value=None if price is None or cap is None else cap * price,
+        u, price = (used or {}).get(i.get("product")), (prices or {}).get(i.get("product"))
+        cap = num(i.get("current_total")) if u is None else u["capacity"]  # no usage figures: show what is owned
+        over = (u or {}).get("overage") or None  # 0 overage shows blank
+        i.update(cap=cap, used=None if u is None else u["used"], over=over,
+                 cap_value=None if price is None or cap is None else cap * price,
                  over_value=None if price is None or over is None else over * price)
-        t["no_usage"] |= u is None
+        t["no_usage"] |= i["used"] is None
         t["no_price"] |= price is None
         for k in ("cap_value", "over_value"):
             if i[k] is not None:
