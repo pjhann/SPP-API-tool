@@ -18,7 +18,7 @@
   </div>
   {% if sub.inventory %}
   {% set r = 'style="text-align:right"'|safe %}{% set n = '%g' %}{% set t = sub.totals %}
-  <div class="tbl"><table><tr><th>Product</th><th {{ r }}>Capacity</th><th {{ r }}>Used</th><th {{ r }}>Overage</th>
+  <div class="tbl"><table class="inv"><tr><th>Product</th><th {{ r }}>Capacity</th><th {{ r }}>Used</th><th {{ r }}>Overage</th>
     <th {{ r }}>Capacity value{% if cur %} ({{ cur }}){% endif %}</th><th {{ r }}>Overage value{% if cur %} ({{ cur }}){% endif %}</th></tr>
   {% for it in sub.inventory %}<tr><td>{{ it.friendly_name or it.product }}<small class="muted" style="display:block">{{ it.product }}</small></td>
     <td {{ r }}>{{ n|format(it.cap) if it.cap is not none }}</td><td {{ r }}>{{ n|format(it.used) if it.used is not none else 'n/a' }}</td>
