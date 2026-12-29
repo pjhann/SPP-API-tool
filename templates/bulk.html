@@ -28,10 +28,11 @@ button:disabled{opacity:.4;cursor:not-allowed}[hidden]{display:none!important}
   {% set created = results|selectattr('ok')|selectattr('new_id')|list if kind == 'subscriptions' else [] %}
   {% if created %}
   <h2>Subscriptions created</h2>
-  <div class="tbl"><table><tr><th>Customer</th><th>Subscription ID</th><th>Plan</th><th>Term</th><th>Start</th><th>Auto-renew</th><th>Reference</th></tr>
+  <div class="tbl"><table><tr><th>Customer</th><th>Subscription ID</th><th>Plan</th><th>Term</th><th>Start</th><th>Auto-renew</th><th>Reference</th><th></th></tr>
   {% for r in created %}<tr><td>{{ r.row }}</td><td style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px">{{ r.new_id }}</td>
     <td>{{ r.body.plan|label }}</td><td>{{ r.body.term|label }}</td><td>{{ (r.body.start_date or 'now')[:10] }}</td>
-    <td>{{ 'No' if r.body.autorenew == false else 'Yes' }}</td><td>{{ r.body.reference_id or '' }}</td></tr>{% endfor %}</table></div>
+    <td>{{ 'No' if r.body.autorenew == false else 'Yes' }}</td><td>{{ r.body.reference_id or '' }}</td>
+    <td><a class="btn dark" style="padding:6px 14px;font-size:13px" href="{{ url_for('bulk_form', kind='inventory', customer_id=r.customer_id, subscription_id=r.new_id) }}">Add inventory</a></td></tr>{% endfor %}</table></div>
   <p><a class="btn dark" href="{{ url_for('bulk_inventory_template', token=token) }}">Download inventory CSV for these subscriptions</a>
   <span class="muted" style="font-size:13px">One row per OV product with quantity 0: fill in the quantities and upload it under Add inventory. Rows left at 0 are not sent.</span></p>
   <h3 style="margin-top:22px">All results</h3>
