@@ -79,15 +79,15 @@
       <span class="muted hide-sm">{{ c.count }} cert{{ 's' if c.count != 1 }}</span>
       {% if c.missing %}<span class="pill err hide-sm">{{ c.missing }} unpriced</span>{% else %}<span class="hide-sm"></span>{% endif %}
       <span class="num"><b>{{ c.total|money }}</b></span></summary>
-    <div class="tbl" style="margin:0 0 12px"><table><tr><th>Product (SAN-based)</th><th class="num">Certificates</th><th class="num">Total</th></tr>
-    {% for p in c.profiles %}<tr><td>{{ p.name }}</td><td class="num">{{ p.rows|length }}</td><td class="num">{% if p.missing == p.rows|length %}<span class="pill err">no price</span>{% else %}{{ p.total|money }}{% if p.missing %} <span class="pill err">{{ p.missing }} unpriced</span>{% endif %}{% endif %}</td></tr>{% endfor %}</table></div>
+    <div class="tbl" style="margin:0 0 12px"><table><tr><th>Product (SAN-based)</th><th class="num">Certificates</th><th class="num">Additional SANs</th><th class="num">Total</th></tr>
+    {% for p in c.profiles %}<tr><td>{{ p.name }}</td><td class="num">{{ p.rows|length }}</td><td class="num">{{ p.extra_sans }}</td><td class="num">{% if p.missing == p.rows|length %}<span class="pill err">no price</span>{% else %}{{ p.total|money }}{% if p.missing %} <span class="pill err">{{ p.missing }} unpriced</span>{% endif %}{% endif %}</td></tr>{% endfor %}</table></div>
     {% if a.customer %}
-    <div class="tbl"><table><tr><th>Common name</th><th>SANs</th><th>Product</th><th>Request</th><th>Issued</th><th class="num">SANs billed</th><th class="num">Price</th></tr>
+    <div class="tbl"><table><tr><th>Common name</th><th>SANs</th><th>Product</th><th>Request</th><th>Issued</th><th class="num">SANs billed</th><th class="num">Additional SANs</th><th class="num">Price</th></tr>
     {% for p in c.profiles %}{% for r in p.rows %}<tr>
       <td>{{ r.common_name or '' }}</td><td style="max-width:320px;overflow-wrap:anywhere;font-size:12px">{{ r.subject_alt_names or '' }}</td>
       <td>{{ r.licenses }}{% if r.wildcard_dup %} <span class="pill ok">duplicate</span>{% endif %}</td><td>{{ r.req_type or '' }}</td>
       <td style="white-space:nowrap">{{ r.issued.strftime('%Y-%m-%d') if r.issued and r.issued.strftime else (r.issued or '') }}</td>
-      <td class="num">{{ r.san_count }}</td>
+      <td class="num">{{ r.san_count }}</td><td class="num">{{ r.extra_sans }}</td>
       <td class="num">{% if r[key] is number %}{{ r[key]|money }}{% else %}<span class="pill err">{{ r[key] }}</span>{% endif %}</td></tr>{% endfor %}{% endfor %}
     </table></div>
     {% else %}<p style="margin:0 0 14px"><a href="{{ url_for('issuance_report', customer=c.customer, **(a|dict_without('customer'))) }}">Show {{ c.count }} certificate{{ 's' if c.count != 1 }}</a></p>{% endif %}

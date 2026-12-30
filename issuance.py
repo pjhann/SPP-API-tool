@@ -110,7 +110,7 @@ def _level(text, fmt=".{}."):
 
 def compute(rows, price, special, own_account="Mintly Oy"):
     """rows: dicts keyed by RAW_COLS names. price(name, code, group) -> number or None.
-    Adds the template's columns: friendly_name, licenses, wildcard_dup, san_count, profile_sans,
+    Adds the template's columns: friendly_name, licenses, wildcard_dup, san_count, extra_sans, profile_sans,
     group, price_profile, price_sans. Returns the same list."""
     for r in rows:
         m = _s(r.get("license_key_prefix"))
@@ -163,7 +163,7 @@ def compute(rows, price, special, own_account="Mintly Oy"):
         ml = m.lower()
         incl = None if not lvl_u else 1 if ml.endswith((".single", ".wildcard")) else 2 if ml.endswith(".multy.2") \
             else 4 if ml.endswith(".multy.4") else 3 if ml.endswith(".multy") else None
-        extra = w - incl if incl is not None and not ml.endswith(".wildcard") and w > incl else 0
+        extra = r["extra_sans"] = w - incl if incl is not None and not ml.endswith(".wildcard") and w > incl else 0
         add = PRODUCT_MAP.get(f"scm.customer.certificate.ssl.{lvl_u}.sectigo.multy.sans") if extra else None
         r["price_profile"] = 0 if dup == 1 else _total(price, prod, add, extra, g)
 
@@ -225,7 +225,8 @@ OUT_COLS = [("id", "id"), ("customer_id", "customer_id"), ("customer_name", "cus
             ("licenses", "Certificate licenses"), ("free_sans_count", "free_sans_count"), ("comments", "comments"),
             ("type_id", "type_id"), ("req_type", "req_type"), ("custom_fields", "custom_fields"),
             ("price_profile", "Pricegroup based on profile"), ("wildcard_dup", "Wildcard duplicates"),
-            ("san_count", "SAN Count"), ("profile_sans", "Profile based on SANS"),
+            ("san_count", "SAN Count"), ("extra_sans", "Additional SANs"),
+            ("profile_sans", "Profile based on SANS"),
             ("price_sans", "Price group based on SANS"), ("group", "Price group")]
 
 
@@ -260,7 +261,7 @@ def summarize(rows, basis):
     return [{"customer": c, "total": sum(total(rs) for rs in profs.values()),
              "count": sum(len(rs) for rs in profs.values()),
              "missing": sum(1 for rs in profs.values() for r in rs if not isinstance(r[key], (int, float))),
-             "profiles": [{"name": p, "rows": rs, "total": total(rs),
+             "profiles": [{"name": p, "rows": rs, "total": total(rs), "extra_sans": sum(r.get("extra_sans", 0) for r in rs),
                            "missing": sum(1 for r in rs if not isinstance(r[key], (int, float)))}
                           for p, rs in sorted(profs.items())]}
             for c, profs in sorted(out.items(), key=lambda kv: kv[0].lower())], key

@@ -71,6 +71,21 @@ def test_compute_profiles_prices_and_duplicates():
     assert cgi["group"] == "CGI Suomi Oy" and cgi["price_profile"] == 113
     assert elisa["group"] == I.RESELLER_GROUP and elisa["price_profile"] == 148
     assert unknown["friendly_name"] == "Key not found" and unknown["price_profile"] == I.NO_PRICE
+    assert (single["extra_sans"], multi["extra_sans"], first["extra_sans"]) == (0, 2, 0)
+
+
+def test_extra_sans_multi_domain4():
+    names = ["haipastg", "haipastgapi", "haipastgapi1", "haipastgapi2", "haipastgrender", "haipastgrender1",
+             "haipastgrender2", "haipastgsolr", "haipastgsolr01", "haipastgsolr02", "haipastgsov", "haipastgsov1",
+             "haipastgsov2", "www.haipastg"]
+    md4, = I.compute([row(m=OV + "multy.4", sans=", ".join(f"dNSName={n}.example.fi" for n in names))], price, [])
+    assert (md4["san_count"], md4["extra_sans"]) == (13, 9)   # 4 included, www of a listed name is free
+    two = I.compute([row(m=OV + "multy.4", sans=", ".join(f"dNSName={n}.example.fi" for n in names[:6]))], price, [])
+    old = {**row(), "san_count": 1, "licenses": "x", "profile_sans": "OV Multi-Domain Certificate: 4 Domains",
+           "price_profile": 0}   # stored before extra_sans existed
+    [cust], _ = I.summarize([md4, *two, old], "profile")
+    assert [(p["name"], len(p["rows"]), p["extra_sans"]) for p in cust["profiles"]] == \
+        [("OV Multi-Domain Certificate: 4 Domains", 3, 9 + 2)]
 
 
 def wc(**kw):
@@ -182,10 +197,14 @@ def test_read_xlsx_by_header_and_missing_columns():
 
 def test_write_xlsx_keeps_formula_text_as_text():
     buf = io.BytesIO()
-    I.write_xlsx(I.compute([row(cust="=HYPERLINK(\"x\")")], price, []), buf)
+    I.write_xlsx(I.compute([row(cust="=HYPERLINK(\"x\")", m=OV + "multy", sans=", ".join(f"dNSName=h{i}.fi" for i in range(5)))],
+                           price, []), buf)
     buf.seek(0)
     ws = openpyxl.load_workbook(buf)["Formulated data"]
     assert ws["C2"].value == '=HYPERLINK("x")' and ws["C2"].data_type == "s"
+    head = [c.value for c in ws[1]]
+    i = head.index("SAN Count")
+    assert head[i + 1] == "Additional SANs" and ws.cell(2, i + 2).value == 2
 
 
 def test_issuance_routes(monkeypatch, tmp_path):
