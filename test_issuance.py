@@ -40,6 +40,23 @@ def test_san_count():
     assert I.san_count("") == I.san_count(None) == 1                     # no SANs: the common name
 
 
+FORTI = ("dNSName=forticlient.mednet.fi, dNSName=fovpn.mednet.fi, dNSName=fpvpn.mednet.fi, dNSName=ftvpn.mednet.fi, "
+         "dNSName=www.forticlient.mednet.fi")
+
+
+def test_san_count_common_name():
+    assert I.san_count(FORTI, "forticlient.mednet.fi") == 3           # common name and its www are free
+    assert I.san_count("dNSName=A.fi, dNSName=b.fi", " a.FI ") == 1
+    assert I.san_count("dNSName=a.fi, dNSName=www.a.fi, dNSName=b.fi", "c.fi") == 2   # not listed: unchanged
+    assert I.san_count("", "a.fi") == I.san_count(None) == 1
+    assert I.san_count("dNSName=a.fi, dNSName=www.a.fi", "a.fi") == 1  # never below 1
+    for m in ("multy", "multy.4"):
+        r, = I.compute([row(m=OV + m, sans=FORTI, common_name="forticlient.mednet.fi")], price, [])
+        assert (r["san_count"], r["extra_sans"]) == (3, 0)
+    w, = I.compute([wc()], price, [])
+    assert w["san_count"] == 1 and w["profile_sans"]
+
+
 def test_price_groups():
     sp = ["CGI Suomi Oy", "OP Osuuskunta"]
     assert I.price_group("op osuuskunta ", "Elisa", sp, "Mintly Oy") == "OP Osuuskunta"  # customer first
