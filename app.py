@@ -779,12 +779,14 @@ def issuance_report():
         return render_template("issuance.html", msg=request.args.get("msg"))
     basis = request.args.get("basis") if request.args.get("basis") in ("profile", "sans") else "profile"
     rows = report_filters(rep["rows"], request.args)
-    customers, key = issuance.summarize(rows, basis)
+    # reports uploaded before additional SANs could be priced on their own have no price without them
+    extra = "exclude" if request.args.get("extra") == "exclude" and all("price_profile_excl" in r for r in rows) else "include"
+    customers, key = issuance.summarize(rows, basis, extra)
     opts = {"status": sorted({str(r.get("status")) for r in rep["rows"] if r.get("status")}),
             "reseller": sorted({str(r.get("reseller_name")) for r in rep["rows"] if r.get("reseller_name")}, key=str.lower)}
     stats = {"count": len(rows), "total": sum(c["total"] for c in customers), "missing": sum(c["missing"] for c in customers),
              "dups": sum(r["wildcard_dup"] for r in rows)}
-    return render_template("issuance.html", rep=rep, customers=customers, key=key, basis=basis, opts=opts, stats=stats,
+    return render_template("issuance.html", rep=rep, customers=customers, key=key, basis=basis, extra=extra, opts=opts, stats=stats,
                            a=request.args, status=request.args.get("status", "Issued"), msg=request.args.get("msg"))
 
 

@@ -71,6 +71,47 @@ def test_compute_profiles_prices_and_duplicates():
     assert cgi["group"] == "CGI Suomi Oy" and cgi["price_profile"] == 113
     assert elisa["group"] == I.RESELLER_GROUP and elisa["price_profile"] == 148
     assert unknown["friendly_name"] == "Key not found" and unknown["price_profile"] == I.NO_PRICE
+    assert (single["extra_sans"], multi["extra_sans"], first["extra_sans"]) == (0, 2, 0)
+
+
+def test_extra_sans_multi_domain4():
+    names = ["haipastg", "haipastgapi", "haipastgapi1", "haipastgapi2", "haipastgrender", "haipastgrender1",
+             "haipastgrender2", "haipastgsolr", "haipastgsolr01", "haipastgsolr02", "haipastgsov", "haipastgsov1",
+             "haipastgsov2", "www.haipastg"]
+    md4, = I.compute([row(m=OV + "multy.4", sans=", ".join(f"dNSName={n}.example.fi" for n in names))], price, [])
+    assert (md4["san_count"], md4["extra_sans"]) == (13, 9)   # 4 included, www of a listed name is free
+    two = I.compute([row(m=OV + "multy.4", sans=", ".join(f"dNSName={n}.example.fi" for n in names[:6]))], price, [])
+    old = {**row(), "san_count": 1, "licenses": "x", "profile_sans": "OV Multi-Domain Certificate: 4 Domains",
+           "price_profile": 0}   # stored before extra_sans existed
+    [cust], _ = I.summarize([md4, *two, old], "profile")
+    assert cust["extra"] == {"count": 9 + 2, "total": 0} and len(cust["profiles"][0]["rows"]) == 3
+
+
+def test_summarize_prices_additional_sans_separately():
+    rows = I.compute([row(m=OV + "multy", sans=", ".join(f"dNSName=h{i}.fi" for i in range(5))),  # 2 extra (profile), 1 (SANs)
+                      row(), row(m=OV + "multy", res="Elisa Oyj", sans="dNSName=a.fi, dNSName=b.fi, dNSName=c.fi, dNSName=d.fi")],
+                     price, [])
+    multi, single, no_add = rows
+    assert (multi["price_profile"], multi["price_profile_excl"], multi["price_profile_extra"]) == (268 + 2 * 43, 268, 86)
+    assert (multi["price_sans"], multi["price_sans_excl"], multi["price_sans_extra"], multi["extra_sans_y"]) == (314 + 43, 314, 43, 1)
+    assert (single["price_profile_excl"], single["price_profile_extra"]) == (165, 0)
+    assert no_add["price_profile"] == no_add["price_profile_excl"] == I.NO_PRICE and no_add["price_profile_extra"] == 0
+    for basis, x_total, x_count in (("profile", 86, 2), ("sans", 43, 1)):
+        inc, key = I.summarize(rows[:2], basis)
+        exc, key_x = I.summarize(rows[:2], basis, "exclude")
+        assert (key, key_x) == (f"price_{basis}", f"price_{basis}_excl")
+        assert inc[0]["extra"] == {"count": x_count, "total": 0}            # included: count only
+        assert exc[0]["extra"] == {"count": x_count, "total": x_total}      # excluded: own priced row
+        assert inc[0]["total"] == exc[0]["total"] == sum(p["total"] for p in exc[0]["profiles"]) + x_total
+    # one price missing: the product (MDC) or the additional SANs (reseller Zed); the certificate is unpriced either way
+    p = {"perushinnasto": {"PUB_DOMAIN_OV": 43}, "zed": {"PUB_SSL_OV_SDC": 165}}
+    half = I.compute([row(m=OV + "multy", sans=", ".join(f"dNSName=h{i}.fi" for i in range(5))),
+                      row(res="Zed", sans="dNSName=a.fi, dNSName=b.fi")], lambda n, code, g: p.get(g.lower(), {}).get(code), ["Zed"])
+    assert [r["group"] for r in half] == [I.BASE_GROUP, "Zed"]
+    assert [(r["price_profile"], r["price_profile_excl"], r["price_profile_extra"]) for r in half] == [(I.NO_PRICE, I.NO_PRICE, 0)] * 2
+    for mode in ("include", "exclude"):
+        [c], _ = I.summarize(half, "profile", mode)
+        assert (c["total"], c["missing"], c["extra"]) == (0, 2, {"count": 3, "total": 0})
 
 
 def wc(**kw):
@@ -182,10 +223,14 @@ def test_read_xlsx_by_header_and_missing_columns():
 
 def test_write_xlsx_keeps_formula_text_as_text():
     buf = io.BytesIO()
-    I.write_xlsx(I.compute([row(cust="=HYPERLINK(\"x\")")], price, []), buf)
+    I.write_xlsx(I.compute([row(cust="=HYPERLINK(\"x\")", m=OV + "multy", sans=", ".join(f"dNSName=h{i}.fi" for i in range(5)))],
+                           price, []), buf)
     buf.seek(0)
     ws = openpyxl.load_workbook(buf)["Formulated data"]
     assert ws["C2"].value == '=HYPERLINK("x")' and ws["C2"].data_type == "s"
+    head = [c.value for c in ws[1]]
+    i = head.index("SAN Count")
+    assert head[i + 1] == "Additional SANs" and ws.cell(2, i + 2).value == 2
 
 
 def test_issuance_routes(monkeypatch, tmp_path):
@@ -222,6 +267,12 @@ def test_issuance_routes(monkeypatch, tmp_path):
     assert "Acme" in page and "Bee" in page and "Old" not in page              # default filter: Issued
     assert "278,00" in page                                                     # 165 + 113; WC disabled -> unpriced
     assert "No price list is chosen for &#39;Jälleenmyyjä&#39;" in page and "modifier rate of 5" in page
+    assert 'value="include" checked' in page and "additional SANs included" in page   # default
+    page = c.get(r.location + "?extra=exclude").get_data(as_text=True)
+    assert 'value="exclude" checked' in page and "additional SANs on their own row" in page and "278,00" in page
+    for row_ in a.issuance_data()["rows"]:
+        row_.pop("price_profile_excl")                                          # as stored before this option
+    assert 'value="include" checked' in c.get(r.location + "?extra=exclude").get_data(as_text=True)
     page = c.get(r.location + "?status=&from=2025-01-01&to=2025-01-01").get_data(as_text=True)
     assert "Old" in page and "Acme" not in page
     page = c.get(r.location + "?status=&from=2026-06-01&to=2026-06-30").get_data(as_text=True)

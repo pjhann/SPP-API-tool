@@ -110,8 +110,9 @@ def _level(text, fmt=".{}."):
 
 def compute(rows, price, special, own_account="Mintly Oy"):
     """rows: dicts keyed by RAW_COLS names. price(name, code, group) -> number or None.
-    Adds the template's columns: friendly_name, licenses, wildcard_dup, san_count, profile_sans,
-    group, price_profile, price_sans. Returns the same list."""
+    Adds the template's columns: friendly_name, licenses, wildcard_dup, san_count, extra_sans, profile_sans,
+    group, price_profile, price_sans; and for pricing additional SANs on their own: extra_sans_y,
+    price_profile_excl/_extra, price_sans_excl/_extra (price without them, their part). Returns the same list."""
     for r in rows:
         m = _s(r.get("license_key_prefix"))
         r["_m"], r["_h"] = m, _s(r.get("subject_alt_names"))
@@ -163,24 +164,31 @@ def compute(rows, price, special, own_account="Mintly Oy"):
         ml = m.lower()
         incl = None if not lvl_u else 1 if ml.endswith((".single", ".wildcard")) else 2 if ml.endswith(".multy.2") \
             else 4 if ml.endswith(".multy.4") else 3 if ml.endswith(".multy") else None
-        extra = w - incl if incl is not None and not ml.endswith(".wildcard") and w > incl else 0
+        extra = r["extra_sans"] = w - incl if incl is not None and not ml.endswith(".wildcard") and w > incl else 0
         add = PRODUCT_MAP.get(f"scm.customer.certificate.ssl.{lvl_u}.sectigo.multy.sans") if extra else None
-        r["price_profile"] = 0 if dup == 1 else _total(price, prod, add, extra, g)
+        r["price_profile"], r["price_profile_excl"], r["price_profile_extra"] = _total(price, prod, add, extra, g, dup == 1)
 
         # Y: price of the SAN-based profile, plus SANs beyond 4 on a non-wildcard certificate
         dup_y = "WILDCARD" in o and "DUPLICATE" in o
-        extra_y = w - 4 if w > 4 and not (wc and lv != "ev") and lv else 0
+        extra_y = r["extra_sans_y"] = w - 4 if w > 4 and not (wc and lv != "ev") and lv else 0
         prof = (r["profile_sans"], PROFILE_BY_NAME.get(r["profile_sans"].lower())) if r["profile_sans"] else None
-        r["price_sans"] = 0 if dup_y else _total(price, prof, PROFILE_MAP.get(f"{lv}.add") if extra_y else None, extra_y, g)
+        r["price_sans"], r["price_sans_excl"], r["price_sans_extra"] = \
+            _total(price, prof, PROFILE_MAP.get(f"{lv}.add") if extra_y else None, extra_y, g, dup_y)
         for k in ("_m", "_h", "_wc"):
             del r[k]
     return rows
 
 
-def _total(price, prod, add, extra, group):
+def _total(price, prod, add, extra, group, free):
+    """(price with the additional SANs, price without them, their part). If either price is missing the certificate is
+    unpriced in both modes (NO_PRICE, NO_PRICE, 0), so totals match whether the SANs are priced apart or not."""
+    if free:
+        return 0, 0, 0
     base = price(prod[0], prod[1], group) if prod else None
     add_p = 0 if not extra else (price(add[0], add[1], group) if add else None)
-    return NO_PRICE if base is None or add_p is None else base + extra * add_p
+    if base is None or add_p is None:
+        return NO_PRICE, NO_PRICE, 0
+    return base + extra * add_p, base, extra * add_p
 
 
 def _date_key(v):
@@ -225,7 +233,8 @@ OUT_COLS = [("id", "id"), ("customer_id", "customer_id"), ("customer_name", "cus
             ("licenses", "Certificate licenses"), ("free_sans_count", "free_sans_count"), ("comments", "comments"),
             ("type_id", "type_id"), ("req_type", "req_type"), ("custom_fields", "custom_fields"),
             ("price_profile", "Pricegroup based on profile"), ("wildcard_dup", "Wildcard duplicates"),
-            ("san_count", "SAN Count"), ("profile_sans", "Profile based on SANS"),
+            ("san_count", "SAN Count"), ("extra_sans", "Additional SANs"),
+            ("profile_sans", "Profile based on SANS"),
             ("price_sans", "Price group based on SANS"), ("group", "Price group")]
 
 
@@ -250,17 +259,25 @@ def month(v):
     return v.strftime("%Y-%m") if isinstance(v, (dt.date, dt.datetime)) else ""
 
 
-def summarize(rows, basis):
-    """Group like the template's pivot: customer -> SAN-based profile -> certificates, with totals."""
-    key = "price_profile" if basis == "profile" else "price_sans"
+def summarize(rows, basis, extra="include"):
+    """Group like the template's pivot: customer -> SAN-based profile -> certificates, with totals, and the customer's
+    additional SANs ("extra"). extra="exclude" prices certificates without them and totals them on their own row."""
+    base = "price_profile" if basis == "profile" else "price_sans"
+    sep = extra == "exclude"
+    key, x_key, n_key = base + ("_excl" if sep else ""), base + "_extra", "extra_sans" if basis == "profile" else "extra_sans_y"
     out = defaultdict(lambda: defaultdict(list))
     for r in rows:
         out[_s(r.get("customer_name"))][r["profile_sans"] or r["licenses"] or "(no product)"].append(r)
-    total = lambda rs: sum(r[key] for r in rs if isinstance(r[key], (int, float)))
-    return [{"customer": c, "total": sum(total(rs) for rs in profs.values()),
-             "count": sum(len(rs) for rs in profs.values()),
-             "missing": sum(1 for rs in profs.values() for r in rs if not isinstance(r[key], (int, float))),
-             "profiles": [{"name": p, "rows": rs, "total": total(rs),
-                           "missing": sum(1 for r in rs if not isinstance(r[key], (int, float)))}
-                          for p, rs in sorted(profs.items())]}
-            for c, profs in sorted(out.items(), key=lambda kv: kv[0].lower())], key
+    is_num = lambda v: isinstance(v, (int, float))
+    total = lambda rs, k=key: sum(r[k] for r in rs if is_num(r.get(k)))
+    missing = lambda rs, k=key: sum(1 for r in rs if not is_num(r.get(k)))
+    res = []
+    for c, profs in sorted(out.items(), key=lambda kv: kv[0].lower()):
+        rs = [r for p in profs.values() for r in p]
+        xr = [r for r in rs if r.get(n_key)]
+        # the count includes unpriced certificates; their SANs are in no total (the certificate shows as unpriced)
+        x = {"count": sum(r[n_key] for r in xr), "total": total(xr, x_key) if sep else 0}
+        res.append({"customer": c, "total": total(rs) + x["total"], "count": len(rs), "missing": missing(rs),
+                    "extra": x, "profiles": [{"name": p, "rows": prs, "total": total(prs), "missing": missing(prs)}
+                                             for p, prs in sorted(profs.items())]})
+    return res, key
