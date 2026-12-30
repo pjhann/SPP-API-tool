@@ -84,8 +84,27 @@ def test_extra_sans_multi_domain4():
     old = {**row(), "san_count": 1, "licenses": "x", "profile_sans": "OV Multi-Domain Certificate: 4 Domains",
            "price_profile": 0}   # stored before extra_sans existed
     [cust], _ = I.summarize([md4, *two, old], "profile")
-    assert [(p["name"], len(p["rows"]), p["extra_sans"]) for p in cust["profiles"]] == \
-        [("OV Multi-Domain Certificate: 4 Domains", 3, 9 + 2)]
+    assert cust["extra"] == {"count": 9 + 2, "total": 0, "missing": 0} and len(cust["profiles"][0]["rows"]) == 3
+
+
+def test_summarize_prices_additional_sans_separately():
+    rows = I.compute([row(m=OV + "multy", sans=", ".join(f"dNSName=h{i}.fi" for i in range(5))),  # 2 extra (profile), 1 (SANs)
+                      row(), row(m=OV + "multy", res="Elisa Oyj", sans="dNSName=a.fi, dNSName=b.fi, dNSName=c.fi, dNSName=d.fi")],
+                     price, [])
+    multi, single, no_add = rows
+    assert (multi["price_profile"], multi["price_profile_excl"], multi["price_profile_extra"]) == (268 + 2 * 43, 268, 86)
+    assert (multi["price_sans"], multi["price_sans_excl"], multi["price_sans_extra"], multi["extra_sans_y"]) == (314 + 43, 314, 43, 1)
+    assert (single["price_profile_excl"], single["price_profile_extra"]) == (165, 0)
+    assert no_add["price_profile"] == no_add["price_profile_excl"] == no_add["price_profile_extra"] == I.NO_PRICE
+    for basis, x_total, x_count in (("profile", 86, 2), ("sans", 43, 1)):
+        inc, key = I.summarize(rows[:2], basis)
+        exc, key_x = I.summarize(rows[:2], basis, "exclude")
+        assert (key, key_x) == (f"price_{basis}", f"price_{basis}_excl")
+        assert inc[0]["extra"] == {"count": x_count, "total": 0, "missing": 0}            # included: count only
+        assert exc[0]["extra"] == {"count": x_count, "total": x_total, "missing": 0}      # excluded: own priced row
+        assert inc[0]["total"] == exc[0]["total"] == sum(p["total"] for p in exc[0]["profiles"]) + x_total
+    [c], _ = I.summarize([no_add], "profile", "exclude")   # reseller list prices neither the product nor its SANs
+    assert c["extra"]["missing"] == 1 and c["missing"] == 2
 
 
 def wc(**kw):
@@ -241,6 +260,12 @@ def test_issuance_routes(monkeypatch, tmp_path):
     assert "Acme" in page and "Bee" in page and "Old" not in page              # default filter: Issued
     assert "278,00" in page                                                     # 165 + 113; WC disabled -> unpriced
     assert "No price list is chosen for &#39;Jälleenmyyjä&#39;" in page and "modifier rate of 5" in page
+    assert 'value="include" checked' in page and "additional SANs included" in page   # default
+    page = c.get(r.location + "?extra=exclude").get_data(as_text=True)
+    assert 'value="exclude" checked' in page and "additional SANs on their own row" in page and "278,00" in page
+    for row_ in a.issuance_data()["rows"]:
+        row_.pop("price_profile_excl")                                          # as stored before this option
+    assert 'value="include" checked' in c.get(r.location + "?extra=exclude").get_data(as_text=True)
     page = c.get(r.location + "?status=&from=2025-01-01&to=2025-01-01").get_data(as_text=True)
     assert "Old" in page and "Acme" not in page
     page = c.get(r.location + "?status=&from=2026-06-01&to=2026-06-30").get_data(as_text=True)
