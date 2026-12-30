@@ -4,6 +4,7 @@ Each function names the Excel column it replaces. Excel text comparisons (=, MAT
 ignore case, FIND does not; that is kept here, so results match the workbook row for row.
 """
 import datetime as dt
+import re
 from collections import defaultdict
 
 # Raw data headers from the Sectigo export -> our field names. Columns are found by header, so their order
@@ -166,12 +167,16 @@ def compute(rows, price, special, own_account="Mintly Oy"):
             r["profile_sans"] = PROFILE_MAP.get(key, ("Key not found",))[0]
         g = r["group"] = price_group(r.get("customer_name"), r.get("reseller_name"), special, own_account)
 
-        # U: price of the licensed product, plus additional SANs beyond what the product includes
+        # U: price of the licensed product, plus additional SANs beyond what the product includes;
+        # on a multi-domain prefix a Type Name "Multi-Domain N" sets the included count to N
         prod = PRODUCT_MAP.get(m.lower())
         lvl_u = _level(m, ".ssl.{}.sectigo.")
         ml = m.lower()
         incl = None if not lvl_u else 1 if ml.endswith((".single", ".wildcard")) else 2 if ml.endswith(".multy.2") \
             else 4 if ml.endswith(".multy.4") else 3 if ml.endswith(".multy") else None
+        n = re.search(r"multi-?domain[ -]?(\d+)", _s(r.get("type_name")), re.I)
+        if n and lvl_u and ml.endswith((".multy", ".multy.2", ".multy.4")):
+            incl = int(n[1])
         extra = r["extra_sans"] = w - incl if incl is not None and not ml.endswith(".wildcard") and w > incl else 0
         add = PRODUCT_MAP.get(f"scm.customer.certificate.ssl.{lvl_u}.sectigo.multy.sans") if extra else None
         r["price_profile"], r["price_profile_excl"], r["price_profile_extra"] = _total(price, prod, add, extra, g, dup == 1)

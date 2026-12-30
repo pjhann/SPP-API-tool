@@ -104,6 +104,19 @@ def test_extra_sans_multi_domain4():
     assert cust["extra"] == {"count": 9 + 2, "total": 0} and len(cust["profiles"][0]["rows"]) == 3
 
 
+
+def test_extra_sans_type_name_multi_domain_n():
+    names = ["ehplc", *(f"h{i}" for i in range(10)), "www.ehplc"]   # common name, 10 others, www of the common name
+    sans = ", ".join(f"dNSName={n}.example.fi" for n in names)
+    for m in ("multy.4", "multy"):
+        r, = I.compute([row(m=OV + m, sans=sans, common_name="ehplc.example.fi",
+                            type_name="Sectigo Enterprise Pro - Multi-Domain4 (OV)")], price, [])
+        assert (r["san_count"], r["extra_sans"], r["extra_sans_y"]) == (10, 6, 6)
+    five = ", ".join(f"dNSName=h{i}.fi" for i in range(5))
+    for kw in ({}, {"type_name": "OV Multi-Domain Certificate: 3 Domains"}):
+        r, = I.compute([row(m=OV + "multy", sans=five, **kw)], price, [])
+        assert (r["san_count"], r["extra_sans"]) == (5, 2)   # standard or no Type Name: 3 included
+
 def test_summarize_prices_additional_sans_separately():
     rows = I.compute([row(m=OV + "multy", sans=", ".join(f"dNSName=h{i}.fi" for i in range(5))),  # 2 extra (profile), 1 (SANs)
                       row(), row(m=OV + "multy", res="Elisa Oyj", sans="dNSName=a.fi, dNSName=b.fi, dNSName=c.fi, dNSName=d.fi")],
