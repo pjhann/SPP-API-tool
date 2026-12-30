@@ -85,7 +85,7 @@
       <span class="num"><b>{{ c.total|money }}</b></span></summary>
     <div class="tbl" style="margin:0 0 12px"><table><tr><th>Product (SAN-based)</th><th class="num">Certificates</th><th class="num">Total</th></tr>
     {% for p in c.profiles %}<tr><td>{{ p.name }}</td><td class="num">{{ p.rows|length }}</td><td class="num">{% if p.missing == p.rows|length %}<span class="pill err">no price</span>{% else %}{{ p.total|money }}{% if p.missing %} <span class="pill err">{{ p.missing }} unpriced</span>{% endif %}{% endif %}</td></tr>{% endfor %}
-    {% set x = c.extra %}{% if x.count %}<tr><td>Additional SANs</td><td class="num">{{ x.count }} SAN{{ 's' if x.count != 1 }}</td><td class="num">{% if extra == 'include' %}<span class="muted">in certificate prices</span>{% else %}{{ x.total|money }}{% if x.missing %} <span class="pill err">{{ x.missing }} unpriced</span>{% endif %}{% endif %}</td></tr>{% endif %}</table></div>
+    {% set x = c.extra %}{% if x.count %}<tr><td>Additional SANs</td><td class="num">{{ x.count }} SAN{{ 's' if x.count != 1 }}</td><td class="num">{% if extra == 'include' %}<span class="muted">in certificate prices</span>{% else %}{{ x.total|money }}{% endif %}</td></tr>{% endif %}</table></div>
     {% if a.customer %}
     <div class="tbl"><table><tr><th>Common name</th><th>SANs</th><th>Product</th><th>Request</th><th>Issued</th><th class="num">SANs billed</th><th class="num">Additional SANs</th><th class="num">Price</th></tr>
     {% for p in c.profiles %}{% for r in p.rows %}<tr>

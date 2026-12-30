@@ -180,13 +180,15 @@ def compute(rows, price, special, own_account="Mintly Oy"):
 
 
 def _total(price, prod, add, extra, group, free):
-    """(price with the additional SANs, price without them, their part); NO_PRICE where a price is missing."""
+    """(price with the additional SANs, price without them, their part). If either price is missing the certificate is
+    unpriced in both modes (NO_PRICE, NO_PRICE, 0), so totals match whether the SANs are priced apart or not."""
     if free:
         return 0, 0, 0
     base = price(prod[0], prod[1], group) if prod else None
     add_p = 0 if not extra else (price(add[0], add[1], group) if add else None)
-    base, part = (NO_PRICE if v is None else v for v in (base, None if add_p is None else extra * add_p))
-    return (NO_PRICE if NO_PRICE in (base, part) else base + part), base, part
+    if base is None or add_p is None:
+        return NO_PRICE, NO_PRICE, 0
+    return base + extra * add_p, base, extra * add_p
 
 
 def _date_key(v):
@@ -273,9 +275,9 @@ def summarize(rows, basis, extra="include"):
     for c, profs in sorted(out.items(), key=lambda kv: kv[0].lower()):
         rs = [r for p in profs.values() for r in p]
         xr = [r for r in rs if r.get(n_key)]
-        x = {"count": sum(r[n_key] for r in xr), "total": total(xr, x_key) if sep else 0,
-             "missing": missing(xr, x_key) if sep else 0}
-        res.append({"customer": c, "total": total(rs) + x["total"], "count": len(rs), "missing": missing(rs) + x["missing"],
+        # the count includes unpriced certificates; their SANs are in no total (the certificate shows as unpriced)
+        x = {"count": sum(r[n_key] for r in xr), "total": total(xr, x_key) if sep else 0}
+        res.append({"customer": c, "total": total(rs) + x["total"], "count": len(rs), "missing": missing(rs),
                     "extra": x, "profiles": [{"name": p, "rows": prs, "total": total(prs), "missing": missing(prs)}
                                              for p, prs in sorted(profs.items())]})
     return res, key
