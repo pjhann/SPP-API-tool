@@ -1158,30 +1158,29 @@ def run(jobs, user, kind):
 
 
 def add_future_totals(jobs, errs):
-    """SPP always needs future_total (quantity held next term); without auto-renew it must be 0.
-    It is a total, so add what is bought to what the subscription already holds for next term; sending only the
-    bought amount would shrink the subscription at renewal."""
+    """Turn each item's bought quantity into the totals SPP wants. current_total and total are held this term + bought:
+    SPP answers 400 "Total can not be less than previous total for order." to a lower total (issue #135).
+    future_total (held next term) is also a total, held next term + bought; without auto-renew it must be 0."""
     for j in list(jobs):
         try:  # shortcut: two GETs per order; fine for the form and normal CSVs, batch them if uploads get large
             r = spp.call("GET", j["path"].removesuffix("/inventory"))
             r.raise_for_status()
             j["renews"] = (r.json() or {}).get("autorenew") is not False  # shown on the preview; not sent
-            if not j["renews"]:
-                for it in j["json"]["items_as_list"]:
-                    it["future_total"] = 0
-                    it["total"] = it["current_total"]  # SPP's validator demands it ("Total should be provided"); not in the reference
-                continue
             r = spp.call("GET", j["path"])
             r.raise_for_status()
-            held = {leaf.get("product"): leaf.get("future_total") or 0 for leaf in leaves((r.json() or {}).get("items"))}
+            tree = list(leaves((r.json() or {}).get("items")))
         except (requests.RequestException, ValueError, AttributeError) as e:
             errs.append((j["label"], f"skipped, the subscription or its inventory could not be read: {e}"))
             jobs.remove(j)
             continue
-        j["held"] = held  # shown on the preview; not sent
+        # shown on the preview; not sent
+        j["held_now"] = {leaf.get("product"): leaf.get("current_total") or 0 for leaf in tree}
+        j["held"] = {leaf.get("product"): leaf.get("future_total") or 0 for leaf in tree}
+        j["bought"] = {it["product"]: it["current_total"] for it in j["json"]["items_as_list"]}
         for it in j["json"]["items_as_list"]:
-            it["future_total"] = held.get(it["product"], 0) + it["current_total"]
-            it["total"] = it["current_total"]  # SPP's validator demands it ("Total should be provided"); not in the reference
+            bought = it["current_total"]
+            it["current_total"] = it["total"] = j["held_now"].get(it["product"], 0) + bought  # SPP demands total too
+            it["future_total"] = j["held"].get(it["product"], 0) + bought if j["renews"] else 0
 
 
 def cost(amount, currency):

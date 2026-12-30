@@ -27,8 +27,10 @@ from Sectigo's Excel export, users with admin/user roles. See `README.md` for ru
 - Price lists and inventory come as a product tree under `items` (or `term_items[].items`), not only the
   documented flat `items_as_list`. Read both (`leaves()` helper).
 - Inventory orders always need `future_total`; with auto-renew off it must be `0`. With auto-renew on it is a
-  total: held next term + bought. Each item (preview and order) also needs `total` = quantity bought: SPP answers
-  400 "Total should be provided" without it, although the reference lists only `current_total`/`future_total`.
+  total: held next term + bought. Each item (preview and order) also needs `total`: SPP answers 400 "Total should be
+  provided" without it, although the reference lists only `current_total`/`future_total`. `current_total` and `total`
+  are both totals, held this term (inventory leaf `current_total`) + bought: SPP answers 400 "Total can not be less than
+  previous total for order." to only the bought amount on a held product (issue #135).
 - The price preview (`POST .../servicesubscriptions/{id}/preview`) answers (verified live) with a top-level `preview`
   {`date` (invoice date), string `amount`, `currency`, `items` tree whose PRODUCT leaves carry `amount`, `msrp_amount`
   and a fractional `quantity`} plus `term`; the amount is prorated for the rest of the term. The documented

@@ -154,8 +154,8 @@ def test_inventory_preview_shows_price(monkeypatch):
         s["login_at"] = int(time.time())
     form = {"csrf": "t", "customer_id": "7", "subscription_id": "9", "qty_PUB_SSL_OV_WC": "3", "qty_PRIV_SSL_WC": "2"}
     page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
-    sent = [{"product": "PUB_SSL_OV_WC", "current_total": 3, "future_total": 11, "total": 3},   # 8 held next term + 3 bought
-            {"product": "PRIV_SSL_WC", "current_total": 2, "future_total": 2, "total": 2}]       # not held yet
+    sent = [{"product": "PUB_SSL_OV_WC", "current_total": 13, "future_total": 11, "total": 13},  # 10 / 8 held + 3 bought
+            {"product": "PRIV_SSL_WC", "current_total": 2, "future_total": 2, "total": 2}]         # not held yet
     assert [(m, p) for m, p, _ in calls] == [("GET", "/customers/7/servicesubscriptions/9"),
                                             ("GET", "/customers/7/servicesubscriptions/9/inventory"),
                                             ("POST", "/customers/7/servicesubscriptions/9/preview")]  # no order placed
@@ -164,6 +164,9 @@ def test_inventory_preview_shows_price(monkeypatch):
     assert "<td>OV wildcard</td><td class=\"num\">45.25 EUR</td><td class=\"num\">100.00 EUR</td>" in page  # per-item costs
     token = page.split('name="token" value="')[1].split('"')[0]
     assert a.STORE[token]["jobs"][0]["json"]["items_as_list"] == sent  # the confirmed order sends the same totals
+    row = lambda code: page.split(f'{code}</small></td>')[1].split("</tr>")[0]  # held now, buy now, total after order
+    assert row("PUB_SSL_OV_WC").startswith('<td class="num">10</td><td class="num">3</td><td class="num"><b>13</b></td>')
+    assert row("PRIV_SSL_WC").startswith('<td class="num">0</td><td class="num">2</td><td class="num"><b>2</b></td>')
 
     assert "Show SPP" not in page
     resp["POST"] = R({"foo": 1}, '{"foo": 1}')  # an OK answer we cannot read: say so and show the body
@@ -212,19 +215,28 @@ def test_inventory_preview_shows_price(monkeypatch):
     resp["GET"] = Down({}, "boom")
     page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
     assert "could not be read" in page and "Confirm and submit" not in page  # never guess the total
-    resp["SUB"], calls[:] = R({"autorenew": False}), []  # no auto-renew: SPP wants future_total, and it must be 0
+    resp["SUB"] = R({"autorenew": False})  # no auto-renew: the inventory is still read for the held total
     page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
-    assert [m for m, _, _ in calls] == ["GET", "POST"] and "Auto-renew is off" in page and "Confirm and submit" in page
-    assert calls[1][2]["items_as_list"] == [{"product": "PUB_SSL_OV_WC", "current_total": 3, "future_total": 0, "total": 3},
-                                          {"product": "PRIV_SSL_WC", "current_total": 2, "future_total": 0, "total": 2}]
-    calls[:] = []  # issue #103: SPP answered 400 "Total should be provided." to this order
+    assert "could not be read" in page and "Confirm and submit" not in page
+    resp["GET"], calls[:] = R(held), []  # no auto-renew: SPP wants future_total, and it must be 0
+    page = c.post("/bulk/inventory/preview", data=form, follow_redirects=True).get_data(as_text=True)
+    assert [(m, p) for m, p, _ in calls] == [("GET", "/customers/7/servicesubscriptions/9"),
+                                            ("GET", "/customers/7/servicesubscriptions/9/inventory"),
+                                            ("POST", "/customers/7/servicesubscriptions/9/preview")]
+    assert "Auto-renew is off" in page and "Confirm and submit" in page
+    off = [{"product": "PUB_SSL_OV_WC", "current_total": 13, "future_total": 0, "total": 13},  # issue #135: held + bought
+           {"product": "PRIV_SSL_WC", "current_total": 2, "future_total": 0, "total": 2}]
+    assert calls[2][2]["items_as_list"] == off
+    token = page.split('name="token" value="')[1].split('"')[0]
+    assert a.STORE[token]["jobs"][0]["json"]["items_as_list"] == off
+    resp["GET"], calls[:] = R({"items": {"children": []}}), []  # issue #103: SPP answered 400 "Total should be provided."
     issue = {"csrf": "t", "customer_id": "7", "subscription_id": "9", "term": "ONE_YEAR", "start_date": "08/01/2026",
              "qty_PUB_SSL_OV_SDC": "1", "qty_PUB_SSL_OV_WC": "1"}
     page = c.post("/bulk/inventory/preview", data=issue, follow_redirects=True).get_data(as_text=True)
     body = {"items_as_list": [{"product": "PUB_SSL_OV_SDC", "current_total": 1, "future_total": 0, "total": 1},
                               {"product": "PUB_SSL_OV_WC", "current_total": 1, "future_total": 0, "total": 1}],
             "start_date": "2026-01-08T00:00:00Z", "term": "ONE_YEAR"}
-    assert calls[1][2] == body
+    assert calls[2][2] == body
     token = page.split('name="token" value="')[1].split('"')[0]
     assert a.STORE[token]["jobs"][0]["json"] == body
     assert "Enter a quantity" in c.post("/bulk/inventory/preview", data={**form, "qty_PUB_SSL_OV_WC": "", "qty_PRIV_SSL_WC": ""}, follow_redirects=True).get_data(as_text=True)
