@@ -80,15 +80,23 @@ def _s(v):
     return "" if v is None else str(v).strip()
 
 
-def san_count(sans):
+def _dns(name):
+    p = _s(name).lower()
+    return p[8:].strip() if p.startswith("dnsname=") else p
+
+
+def san_count(sans, common_name=""):
     """Column W: SANs that are billed. www.x is free when x is also listed; a name under a listed *.domain is free.
-    No SANs counts as 1 (the common name), as the template does (an empty cell reads as 0 there, counted once)."""
+    When the common name is listed, it and www.<common name> are free (the product's domains don't count them).
+    No SANs counts as 1 (the common name), as the template does (an empty cell reads as 0 there, counted once);
+    otherwise at least 1, so a certificate whose only SAN is its common name keeps its SAN-based product."""
     if not _s(sans):
         return 1
-    b = [p.strip().lower() for p in str(sans).split(",")]
-    b = [p[8:].strip() if p.startswith("dnsname=") else p for p in b]
-    names = set(b)
-    return sum(1 for x in b if x and not (x.startswith("www.") and x[4:] in names) and "*." + x not in names)
+    b = [_dns(p) for p in str(sans).split(",")]
+    names, cn = set(b), _dns(common_name)
+    free = {cn, "www." + cn} if cn and cn in names else set()
+    return max(1, sum(1 for x in b if x and x not in free and not (x.startswith("www.") and x[4:] in names)
+                      and "*." + x not in names))
 
 
 def price_group(customer, reseller, special, own_account):
@@ -119,7 +127,7 @@ def compute(rows, price, special, own_account="Mintly Oy"):
         r["_wc"] = "*." in r["_h"]  # FIND: case-sensitive, '*' literal
         # N: Type Name, else the product of the license key prefix
         r["friendly_name"] = _s(r.get("type_name")) or PRODUCT_MAP.get(m.lower(), ("Key not found",))[0]
-        r["san_count"] = san_count(r["_h"])  # W
+        r["san_count"] = san_count(r["_h"], r.get("common_name"))  # W
 
     # V: among OV/DV wildcard certificates with the same customer, level, common name and SANs, per calendar year of
     # issue the Issued one issued first (then file order) is invoiced; every later one that year, of any status, is a
